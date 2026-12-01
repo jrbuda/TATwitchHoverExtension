@@ -215,12 +215,11 @@ Required before you can submit:
 | Taskbar Icon Image | `brand/twitch-taskbar-24.png` (24×24; only used by video components, fill it anyway) |
 | Discovery Image | `brand/twitch-discovery-300x200.png` (300×200, opaque) |
 | Screenshot Image | `brand/twitch-screenshot-1024x768.png` (full frame) and `brand/twitch-screenshot-closeup-1024x768.png` (readable close-up), both 4:3 |
-| EULA / ToS URL | Required. We do not have one hosted yet. |
-| Privacy Policy URL | Required. We do not have one hosted yet. |
+| EULA / ToS URL | `https://overlay.budaslounge.com/legal/terms.html` |
+| Privacy Policy URL | `https://overlay.budaslounge.com/legal/privacy.html` |
 
-The two legal URLs and the three images are the only real *content* blockers left. They can be
-hosted on the same server (`https://overlay.budaslounge.com/legal/privacy.html`) without
-touching the extension zip.
+Both legal pages are hosted outside the extension zip; copy-ready listing text and the full
+submission checklist are in `docs/TWITCH-SUBMISSION.md`.
 
 **Access tab (do this before review, not after):**
 
