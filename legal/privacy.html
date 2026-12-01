@@ -36,6 +36,11 @@
      extension does not set cookies, does not use browser storage, and does not request an
      identity link. We do not sell, rent, or share personal information.</p>
 
+  <p>Twitch provides the extension with its standard opaque extension context (channel and
+     user identifiers plus a signed token) so the extension can confirm it is running on
+     Twitch. We keep that in memory for the session only; we do not log it, store it, or send
+     it to our servers.</p>
+
   <h2>What is processed</h2>
   <ul>
     <li><strong>Public match data.</strong> Riot IDs, champion picks, in-game stats and ranked

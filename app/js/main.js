@@ -189,14 +189,7 @@
 
     if (mode === 'live') startLive(q, ui, state);
 
-    TA.twitch.init({
-      authorized: function (auth) {
-        console.log('[TA] authorised', auth);
-      },
-      context: function (ctx) {
-        console.log('[TA] context', ctx);
-      }
-    });
+    TA.twitch.init({});
 
     TA.twitch.onVisibilityChanged(function (visible) {
       stage.style.display = visible === false ? 'none' : '';
