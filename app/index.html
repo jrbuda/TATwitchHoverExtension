@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Archives &mdash; overlay dev harness</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body {
+    margin: 0; height: 100%; background: #0b0d12; color: #f0e6d2;
+    font-family: "Segoe UI", Roboto, system-ui, sans-serif; overflow: hidden;
+  }
+  .wrap { display: flex; flex-direction: column; height: 100%; }
+
+  .bar {
+    display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+    padding: 9px 14px; background: #151922; border-bottom: 1px solid #2a3040;
+    font-size: 13px; flex: 0 0 auto;
+  }
+  .bar label { display: flex; gap: 6px; align-items: center; color: #a09b8c; }
+  select, input[type=text], button {
+    background: #1e2432; color: #f0e6d2; border: 1px solid #38415a;
+    border-radius: 4px; padding: 5px 8px; font: inherit; font-size: 12.5px;
+  }
+  select:focus, input[type=text]:focus { outline: 1px solid #c8aa6e; }
+  button { cursor: pointer; }
+  button:hover { border-color: #c8aa6e; }
+  .hint { color: #6a675e; margin-left: auto; font-size: 12px; }
+  .status { font-size: 12px; color: #7d8ea8; font-family: ui-monospace, Consolas, monospace; }
+
+  .stagewrap {
+    flex: 1 1 auto; display: flex; align-items: center; justify-content: center;
+    padding: 12px; min-height: 0;
+  }
+  .frame {
+    position: relative; background: #11141c; border: 1px solid #2a3040;
+    box-shadow: 0 10px 40px rgba(0,0,0,.55);
+  }
+  .frame iframe {
+    position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
+    background: transparent;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="bar">
+    <label>Source
+      <select id="source">
+        <option value="ddragon">Data Dragon (live)</option>
+        <option value="stub">Stub (offline)</option>
+        <option value="group">Group website</option>
+      </select>
+    </label>
+
+    <label>API base
+      <input type="text" id="api" placeholder="https://example.com/api" size="24">
+    </label>
+
+    <label>Champions
+      <input type="text" id="champs" size="30"
+             placeholder="blue1..5, red1..5">
+    </label>
+
+    <label><input type="checkbox" id="debug"> debug</label>
+    <label><input type="checkbox" id="bg" checked> frame art</label>
+    <label>View
+      <select id="view">
+        <option value="champion">champion</option>
+        <option value="all">all</option>
+        <option value="ranked">ranked</option>
+        <option value="history">history</option>
+      </select>
+    </label>
+
+    <button id="apply">Apply</button>
+    <button id="reload">Reload</button>
+    <button id="copy">Copy OBS URL</button>
+
+    <span class="hint">Hover the blue and red rings.</span>
+  </div>
+
+  <div class="stagewrap">
+    <div class="frame" id="frame">
+      <iframe id="ov" src="overlay.html" title="overlay preview"></iframe>
+    </div>
+  </div>
+
+  <div class="bar">
+    <span class="status" id="status"></span>
+  </div>
+
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var frame   = document.getElementById('frame');
+  var ov      = document.getElementById('ov');
+  var source  = document.getElementById('source');
+  var api     = document.getElementById('api');
+  var champs  = document.getElementById('champs');
+  var debug   = document.getElementById('debug');
+  var bg      = document.getElementById('bg');
+  var view    = document.getElementById('view');
+  var bgimg   = document.getElementById('bgimg');
+  var status  = document.getElementById('status');
+
+  function qs() {
+    var parts = [];
+    if (source.value) parts.push('source=' + encodeURIComponent(source.value));
+    if (api.value.trim()) parts.push('api=' + encodeURIComponent(api.value.trim()));
+    if (champs.value.trim()) parts.push('champs=' + encodeURIComponent(champs.value.trim()));
+    if (debug.checked) parts.push('debug=1');
+    if (bg.checked) parts.push('frame=' + encodeURIComponent('assets/TA-InGame-Frames.png'));
+    if (view.value) parts.push('view=' + encodeURIComponent(view.value));
+    /* Pass through ?slot=..., which pins a card open for screenshots. */
+    var slot = new URLSearchParams(location.search).get('slot');
+    if (slot) parts.push('slot=' + encodeURIComponent(slot));
+    return parts.length ? '?' + parts.join('&') : '';
+  }
+
+  function apply() {
+    var url = 'overlay.html' + qs();
+    ov.src = url;
+    status.textContent = url;
+  }
+
+  function layout() {
+    var wrap = document.querySelector('.stagewrap');
+    var w = wrap.clientWidth - 24;
+    var h = wrap.clientHeight - 24;
+    if (w <= 0 || h <= 0) return;
+    var k = Math.min(w / 16, h / 9);
+    frame.style.width = (k * 16) + 'px';
+    frame.style.height = (k * 9) + 'px';
+  }
+
+  document.getElementById('apply').addEventListener('click', apply);
+  document.getElementById('reload').addEventListener('click', function () {
+    ov.src = 'overlay.html' + qs() + (qs() ? '&' : '?') + 'r=' + Date.now();
+  });
+
+  document.getElementById('copy').addEventListener('click', function () {
+    var abs = new URL('overlay.html' + qs(), location.href).href;
+    navigator.clipboard.writeText(abs).then(function () {
+      status.textContent = 'copied: ' + abs;
+    }, function () {
+      status.textContent = abs;
+    });
+  });
+
+  bg.addEventListener('change', function () {
+    apply();
+  });
+
+  champs.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') apply();
+  });
+
+  window.addEventListener('resize', layout);
+
+  /* Seed the controls from our own query string so harness links are shareable,
+     e.g. index.html?debug=1&source=stub */
+  (function seed() {
+    var p = new URLSearchParams(location.search);
+    if (p.has('source')) source.value = p.get('source');
+    if (p.has('api')) api.value = p.get('api');
+    if (p.has('champs')) champs.value = p.get('champs');
+    if (p.has('debug')) debug.checked = true;
+    if (p.has('nobg')) bg.checked = false;
+    if (p.has('view')) view.value = p.get('view');
+  })();
+
+  layout();
+  apply();
+})();
+</script>
+
+</body>
+</html>

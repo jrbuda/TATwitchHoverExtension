@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Notice &mdash; The Archives Champion Hover</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0; background: #0b0d12; color: #e8e2d4;
+    font: 16px/1.7 "Segoe UI", system-ui, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 24px 72px; }
+  h1 { font-family: Georgia, "Times New Roman", serif; font-weight: 500; font-size: 30px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 34px 0 8px; color: #c8aa6e; }
+  p, li { color: #c9c3b4; }
+  a { color: #8fc7e8; }
+  .sub { color: #7d7a70; font-size: 13px; margin-bottom: 28px; }
+  .notice {
+    border-left: 3px solid #c8aa6e; padding: 10px 14px; margin: 24px 0;
+    background: #141821; color: #b9b2a2; font-size: 14px;
+  }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid #242a36; color: #6a675e; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Privacy Notice</h1>
+  <div class="sub">The Archives Champion Hover &middot; effective 30 November 2026</div>
+
+  <p>This notice covers the Twitch extension <strong>The Archives Champion Hover</strong>,
+     the relay at <code>overlay.budaslounge.com</code>, and its per-match stats service.</p>
+
+  <h2>What we do not collect</h2>
+  <p>We do not ask viewers to create an account, sign in, or link a Twitch identity. The
+     extension does not set cookies, does not use browser storage, and does not request an
+     identity link. We do not sell, rent, or share personal information.</p>
+
+  <h2>What is processed</h2>
+  <ul>
+    <li><strong>Public match data.</strong> Riot IDs, champion picks, in-game stats and ranked
+        history for the players in the match being cast. This is public game information,
+        fetched through Riot's APIs and Data Dragon and kept in memory for the current match.
+        It is not written to a database and is discarded when the match changes or the service
+        restarts.</li>
+    <li><strong>Operational logs.</strong> Our web server and CDN (Apache and Cloudflare)
+        record standard request information &mdash; IP address, user agent, path, timestamp and
+        response status &mdash; for security, abuse prevention and debugging. These logs are
+        not linked to a Twitch identity.</li>
+    <li><strong>Internal alerting.</strong> Service health alerts are sent to a private Discord
+        channel. They contain service status only, never viewer data.</li>
+  </ul>
+
+  <h2>Third parties</h2>
+  <ul>
+    <li><strong>Twitch</strong> hosts the extension and the video player. Twitch's own
+        <a href="https://www.twitch.tv/p/legal/privacy-notice/">Privacy Notice</a> applies to
+        the platform and to any cookies Twitch sets.</li>
+    <li><strong>Riot Games</strong> provides the game data and champion artwork. See Riot's
+        <a href="https://www.riotgames.com/en/privacy-notice">Privacy Notice</a>.</li>
+    <li><strong>Cloudflare</strong> provides DNS, TLS and CDN security for our domain and may
+        process request metadata under its own privacy policy.</li>
+    <li><strong>Discord</strong> delivers internal operational alerts.</li>
+  </ul>
+
+  <h2>Retention and security</h2>
+  <p>Match data lives in memory for the duration of a match. Server logs are retained by the
+     hosting providers under their normal retention settings. Traffic is served over HTTPS;
+     the publish token used by casters is kept server-side and is never sent to viewers.</p>
+
+  <h2>Children</h2>
+  <p>The extension is not directed at children under 13 and we do not knowingly collect
+     personal information from them.</p>
+
+  <h2>Your choices</h2>
+  <p>Because the extension does not create accounts or store viewer identifiers, there is no
+     viewer profile to access or delete. You can stop the extension from running by using
+     Twitch's own player controls or by leaving the channel.</p>
+
+  <div class="notice">
+    The Archives Champion Hover was created under Riot Games' "Legal Jibber Jabber" policy
+    using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.
+  </div>
+
+  <h2>Changes and contact</h2>
+  <p>If this practice changes &mdash; for example when the tournament website's API is added
+     &mdash; this notice will be updated before that change goes live. Questions:
+     <a href="mailto:jrbuda01@gmail.com">jrbuda01@gmail.com</a>.</p>
+
+  <footer>The Archives Champion Hover &middot; <a href="terms.html">Terms of Use</a></footer>
+</main>
+</body>
+</html>

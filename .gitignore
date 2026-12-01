@@ -1,0 +1,31 @@
+# PyInstaller
+build/
+dist/
+*.spec
+
+# Local scratch
+.tmp/
+__pycache__/
+*.pyc
+
+# Workspace-local python libs (pip --target)
+.pylibs/
+
+# Relay credential - NEVER commit. Whoever holds it can publish fake match state.
+relay-token.txt
+relay/relay-token.txt
+
+# Throwaway browser profiles / diagnostics
+out/exe-out.txt
+out/exe-err.txt
+out/exe-*
+
+# Group-owned broadcast artwork and local captures - not redistributed publicly.
+refs/
+app/assets/
+brand/
+out/*.png
+
+# Python bytecode
+__pycache__/
+*.pyc

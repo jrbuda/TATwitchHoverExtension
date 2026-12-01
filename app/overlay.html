@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Archives &mdash; champion hover overlay</title>
+<link rel="stylesheet" href="css/overlay.css">
+</head>
+<body>
+
+<!--
+  This is the file that becomes the Twitch extension's "Video - Fullscreen View Path"
+  (video_overlay.html), and the file you point an OBS Browser Source at.
+
+  It is deliberately transparent: the broadcast frame and the game render underneath,
+  and this only adds the hover targets and the card.
+
+  Query params: ?source=ddragon|stub|group  &api=<base url>  &champs=a,b,...  &debug=1
+-->
+
+<div id="ta-stage"></div>
+
+<!-- Must load before js/twitch.js so that window.Twitch.ext already exists.
+     Offline this fails to load harmlessly and the local shim takes over. -->
+<script src="https://extension-files.twitch.tv/helper/v1/twitch-ext.min.js"></script>
+<script src="js/hotspots.js"></script>
+<script src="js/config.js"></script>
+<script src="js/twitch.js"></script>
+<script src="js/sources.js"></script>
+<script src="js/live.js"></script>
+<script src="js/stats.js"></script>
+<script src="js/cards.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+
+</body>
+</html>

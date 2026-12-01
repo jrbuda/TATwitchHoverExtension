@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Archives &mdash; champion hover overlay</title>
+<!--
+  Broadcaster configuration page.
+
+  The extension has no per-channel settings: it reads whichever match the
+  channel's relay is serving. Twitch still requires a Config Path on the Asset
+  Hosting tab, so this page exists to say that plainly rather than leaving the
+  broadcaster staring at a blank iframe.
+
+  No inline script: Twitch's CSP forbids it. Styles are allowed inline.
+-->
+<style>
+  :root { color-scheme: dark; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: #0b0d12;
+    color: #f0e6d2;
+    font: 15px/1.6 "Segoe UI", system-ui, sans-serif;
+  }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 48px 24px; }
+  h1 { font-size: 19px; margin: 0 0 4px; font-weight: 600; letter-spacing: .2px; }
+  .sub { color: #7d7a70; font-size: 13px; margin-bottom: 26px; }
+  .card {
+    background: #151922; border: 1px solid #2a3040; border-radius: 8px;
+    padding: 18px 20px; margin-bottom: 16px;
+  }
+  .card p { margin: 0 0 10px; }
+  .card p:last-child { margin-bottom: 0; }
+  .ok { color: #5fd39a; font-weight: 600; }
+  ol { margin: 10px 0 0; padding-left: 22px; color: #a09b8c; }
+  ol li { margin: 6px 0; }
+  .fine { color: #565349; font-size: 11.5px; line-height: 1.5; margin-top: 28px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>The Archives &mdash; champion hover</h1>
+  <div class="sub">Video overlay &middot; no configuration required</div>
+
+  <div class="card">
+    <p><span class="ok">Nothing to set up.</span> This extension has no per-channel
+       options &mdash; it shows whichever match the channel&rsquo;s relay is
+       currently serving.</p>
+    <p>Activate it as a <b>Video &ndash; Fullscreen</b> overlay. Viewers then hover
+       the champion portraits down the left and right edges of the broadcast for
+       abilities and live player stats.</p>
+  </div>
+
+  <div class="card">
+    <p><b>If no cards appear</b></p>
+    <ol>
+      <li>Make sure the broadcast is live &mdash; overlays only render while live.</li>
+      <li>If the audience sees the red &ldquo;Live match data unavailable&rdquo; banner,
+          the caster&rsquo;s overlay app is not publishing. It falls back to a demo
+          roster on purpose rather than showing stale data.</li>
+    </ol>
+  </div>
+
+  <div class="fine">
+    The Archives Champion Hover was created under Riot Games&rsquo; &ldquo;Legal Jibber Jabber&rdquo;
+    policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.
+  </div>
+</div>
+</body>
+</html>
