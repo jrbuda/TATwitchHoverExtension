@@ -19,6 +19,7 @@ relay/relay-token.txt
 out/exe-out.txt
 out/exe-err.txt
 out/exe-*
+out/tournament-api/
 
 # Group-owned broadcast artwork and local captures - not redistributed publicly.
 refs/

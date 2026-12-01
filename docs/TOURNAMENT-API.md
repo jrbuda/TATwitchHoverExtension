@@ -1,0 +1,373 @@
+# The Archives tournament API
+
+Observed 2026-12-01 against `https://thearchiveslol.com`. There is no
+published documentation; this is the contract we verified from live responses.
+The website dev gave permission to explore the API.
+
+The API is public and JSON-only. We have not seen an auth requirement. It
+should still be called **server-side** by `stats/riot_stats.py`, never by the
+Twitch extension: no new CSP allowlist, no CORS dependency, and the API's
+availability cannot break the viewer card.
+
+## Response envelope
+
+Success:
+
+```json
+{ "ok": true, "data": ... }
+```
+
+Failure:
+
+```json
+{ "ok": false, "error": "Route not found: ..." }
+```
+
+Observed 404s use the same JSON envelope. Missing tournament/player routes
+return 404 with `"No teams found"` / `"Player not found"`.
+
+## IDs
+
+| Thing | Format | Notes |
+|---|---|---|
+| Tournament | integer | `tournament_id`, e.g. `64` |
+| Player | Riot **puuid** | Not a numeric player id; the roster/profile endpoints use the puuid directly |
+| Match | Riot match id | `NA1_5684915053`; the numeric series `id` from `/matches` is **not** accepted by `/api/match/{id}` |
+
+## Endpoints
+
+### List tournaments
+
+`GET /api/tournaments`
+
+Returns all tournaments, newest first. The `active` field is `1` or `0`;
+the query string `?active=1` is **ignored** (it still returns all 33).
+
+```json
+{
+  "tournament_id": 64,
+  "name": "autumn_split_2026_atakhan_division",
+  "challonge_link": "https://challonge.com/...",
+  "active": 1,
+  "current_stage": 2,
+  "tournament_games_db_name": "autumn_split_2026_atakhan_division_18610245_games",
+  "team_count": "10"
+}
+```
+
+### Tournament rosters
+
+`GET /api/tournament/{id}/rosters`
+
+```json
+{
+  "tournamentId": 64,
+  "rosters": {
+    "Team Name": [
+      { "puuid": "...", "gameName": "outsider", "tagLine": "16204", "profileIconId": 7221 }
+    ]
+  },
+  "mains": { "Team Name": ["puuid", "..."] },
+  "roles": { "Team Name": { "puuid": "TOP", "...": "JUNGLE" } }
+}
+```
+
+`mains` are five puuids per team; `roles` maps puuid to `TOP`, `JUNGLE`,
+`MIDDLE`, `BOTTOM` or `UTILITY`.
+
+### Tournament matches
+
+`GET /api/tournament/{id}/matches`
+
+```json
+{
+  "tournamentId": 64,
+  "total": "32",
+  "limit": 100,
+  "offset": 0,
+  "matches": [
+    {
+      "id": 28,
+      "team1": "UAESA Amber",
+      "team2": "Wilfrid Laurier University",
+      "seriesType": "normal",
+      "scheduledTime": "November 22 08:00 PM ET",
+      "draftLink": "https://drafter.lol/draft/...",
+      "score": "2-0",
+      "t1Wins": 2,
+      "t2Wins": 0,
+      "winner": "UAESA Amber",
+      "games": [
+        {
+          "matchId": "NA1_5684915053",
+          "duration": 1530,
+          "gameDate": "2026-11-23T01:26:14.735Z",
+          "t1Won": true,
+          "blueSideTeam": "UAESA Amber",
+          "draftLink": "...",
+          "replayUrl": null,
+          "replayViewUrl": null
+        }
+      ],
+      "riotMatchIds": ["NA1_5684915053", "NA1_5684951775"],
+      "isStreamed": false,
+      "streamLink": null
+    }
+  ]
+}
+```
+
+This is the series schedule/results layer. For player stats, use the profile
+or match endpoints rather than the series `id`.
+
+### Standings
+
+`GET /api/tournament/{id}/standings`
+
+```json
+{
+  "tournamentId": 64,
+  "table": "autumn_split_2026_atakhan_division_18610245_games",
+  "standings": [
+    {
+      "team": "AEON Javengers",
+      "seed": 5,
+      "wins": 10,
+      "losses": 4,
+      "seriesWins": 5,
+      "seriesLosses": 1,
+      "gamesPlayed": 6,
+      "winPct": 71,
+      "points": 15,
+      "diff": 6
+    }
+  ]
+}
+```
+
+### Team and player stats
+
+`GET /api/tournament/{id}/stats`
+
+Top level: `tournamentId`, `stats` (one row per team), `playersByTeam`.
+
+Team row fields: `team`, `games`, `wins`, `winPct`, `avgKills`,
+`avgDeaths`, `avgAssists`, `avgDragons`, `avgBarons`, `avgDurationMin`.
+
+Player row fields:
+
+```text
+puuid gameName tagLine team games wins losses winPct
+avgKills avgDeaths avgAssists kda avgCS avgVision avgGold
+avgDamage avgDamageTaken avgWardsPlaced avgTurretDamage avgGameDuration
+csPerMin dmgPerMin killParticipation firstBloodPct
+profileIconId mainRole roleCounts
+```
+
+This endpoint already gives a full per-player aggregate for every team; it may
+be cheaper than one profile call per player if the card only needs totals.
+
+### Tournament meta stats
+
+`GET /api/tournament/{id}/meta-stats`
+
+```json
+{
+  "tournamentId": 64,
+  "totalGames": 63,
+  "stats": [
+    { "id": "total_games", "label": "Games Played", "value": 63,
+      "display": "63", "icon": "...", "category": "overview" }
+  ]
+}
+```
+
+22 rows in categories `overview`, `combat`, `objectives`, `champions` and
+`players`. Some display fields are blank or placeholder-like (`top_picks`);
+treat it as an overview feed, not a guaranteed contract.
+
+### Ban stats
+
+`GET /api/tournament/{id}/ban-stats`
+
+```json
+{ "tournamentId": 64, "totalGamesWithDrafts": 0, "banStats": [] }
+```
+
+This was empty for tournaments 64, 63 and 62. The `draftLink` fields exist, but
+the ban feed is not populated yet. Do not make a card depend on it.
+
+### Player profile - the useful one for the hover card
+
+`GET /api/player/{puuid}/profile`
+
+```json
+{
+  "player": {
+    "puuid": "...", "gameName": "...", "tagLine": "...", "team": "...",
+    "profileIconId": 7221, "games": 2, "wins": 2, "losses": 0,
+    "winPct": 100, "avgKills": 2, "avgDeaths": 1, "avgAssists": 4.5,
+    "kda": 6.5, "avgDamage": 9292, "avgCS": 186, "csPerMin": 8.4,
+    "avgGameDuration": 22.2, "avgDamageTaken": 12504,
+    "avgTurretDamage": 9059, "avgGold": 9174, "avgVision": 19,
+    "avgWardsPlaced": 7, "firstBloodPct": 50,
+    "killParticipation": 29, "damagePerGold": 101.3
+  },
+  "champions": [
+    { "champion": "Shen", "games": 1, "wins": 1, "losses": 0,
+      "winPct": 100, "kda": 9, "avgKills": 1, "avgDeaths": 1,
+      "avgAssists": 8, "avgDamage": 4740, "csPerMin": 7.9 }
+  ],
+  "matches": [
+    { "matchId": "NA1_5675605697", "gameDate": "...", "champion": "Jayce",
+      "role": "TOP", "win": true, "hasReplay": false, "kills": 3,
+      "deaths": 1, "assists": 1, "damage": 13843, "cs": 154,
+      "csPerMin": 9.2, "duration": 1006, "opponent": "Cuddle Party" }
+  ],
+  "roles": { "TOP": 2 },
+  "activeRole": null,
+  "currentTeams": [
+    { "name": "Maroon Clubhouse", "division": "Atakhan",
+      "split": "autumn", "current": true }
+  ]
+}
+```
+
+This is the natural card integration: one call per live player, keyed by the
+puuid already in the Riot stats payload. It gives team/division/split, role,
+aggregate tournament stats, champion breakdown and recent tournament games.
+
+The exact scope of the aggregate (current tournament vs all tournaments for
+that team) is not documented. `currentTeams` describes the current team; the
+card should label these as **Tournament** stats, not "career" stats.
+
+### Player smurfs
+
+`GET /api/player/{puuid}/smurfs`
+
+```json
+{ "smurfs": [] }
+```
+
+Not needed for the card.
+
+### Match detail
+
+`GET /api/match/{riotMatchId}`
+
+Returns `{ raw, parsed }`:
+
+- `raw` is Riot's Match-V5 payload (`info`, `metadata`).
+- `parsed` is the website's view: `matchId`, `gameDuration`, `gameDate`,
+  `patch`, `blueTeam`, `redTeam`, `winner`.
+- Each parsed team has `win`, `kills`, `deaths`, `assists`, `towers`,
+  `dragons`, `barons`, and five `players` with `summonerName`, `champion`,
+  `kills`, `deaths`, `assists`, `kda`, `cs`, `visionScore`, `role`,
+  `items`, `goldEarned`, `damageDealt`.
+
+Useful if we later want a tournament match page or gold graph. It is heavy
+(~80 KB for one game) and not needed for the hover card.
+
+### Gold timeline
+
+`GET /api/match/{riotMatchId}/gold-timeline`
+
+```json
+{
+  "matchId": "NA1_5684915053",
+  "points": [
+    { "minute": 0, "blueGold": 2500, "redGold": 2500, "diff": 0 }
+  ]
+}
+```
+
+One point per minute. Good for a later tournament match view.
+
+### Season config
+
+`GET /api/seasons/config?year=2026`
+
+```json
+{
+  "year": 2026,
+  "splits": {
+    "winter": [
+      {
+        "id": 1, "year": 2026, "split": "winter",
+        "division_label": "Upper Division", "division_slug": "upper",
+        "tournament_id": 31,
+        "display_name": "Winter Split 2026 - Upper Division",
+        "start_date": null, "end_date": null, "status": "completed",
+        "sort_order": 1, "tournament_name": "...", "challonge_link": "..."
+      }
+    ]
+  }
+}
+```
+
+2025 returns `{"year": 2025, "splits": {}}`; only use years with data.
+
+## Routes that do not exist
+
+These were tried and returned 404 (do not build on them):
+
+```text
+/api/tournament/{id}/teams
+/api/tournament/{id}/players
+/api/tournament/{id}/drafts
+/api/tournament/{id}/games
+/api/player/{puuid}/matches
+/api/player/{puuid}/champions
+/api/player/{puuid}/stats
+/api/match/{id}/stats
+/api/match/{id}/timeline
+/api/match/{id}/events
+/api/seasons
+/api/health
+```
+
+## Recommended integration
+
+Do this server-side in `stats/riot_stats.py`, behind the existing relay:
+
+1. **Profile by puuid** for each of the ten players. Cache successful profiles
+   for ~5 minutes. One HTTP call per player per match, not per hover.
+2. Add a `tournament` object to `/stats/player`:
+
+```json
+"tournament": {
+  "team": "Maroon Clubhouse",
+  "division": "Atakhan",
+  "split": "autumn",
+  "role": "TOP",
+  "games": 2, "wins": 2, "losses": 0, "winPct": 100,
+  "kda": 6.5, "csPerMin": 8.4, "killParticipation": 29,
+  "avgDamage": 9292, "avgGold": 9174, "avgVision": 19,
+  "champions": [ ... ],
+  "recent": [ ... ]
+}
+```
+
+3. On failure/timeout, omit `tournament`; the Riot card still renders.
+4. Add a **Tournament** tab to the card:
+   - team, division/split, role
+   - tournament games / W-L / win%
+   - KDA, CS/min, KP, DMG/min
+   - top 3 tournament champions
+   - last 3-5 tournament matches (champion, K/D/A, result, opponent)
+   - a clear "No tournament profile" state for unlisted players.
+5. Do not add the API domain to the extension CSP. The viewer only talks to
+   our `/stats` endpoint.
+6. Add `thearchiveslol.com` to the privacy notice as a data source before
+   release. The API is public tournament data, but it is still a new processor.
+
+## Open questions for the website dev
+
+- Is `player/profile` scoped to the current tournament, the current split, or
+  all tournaments for that player?
+- Is there a stable player id separate from puuid, or is puuid the contract?
+- What are the rate limits / expected caching on the API?
+- Will `ban-stats` be populated, or should it stay out of scope?
+- Are `currentTeams` and `roles` stable for a player who changes teams?
+- Is there a route for team logos or tournament branding, or should the card
+  stay text-only?
