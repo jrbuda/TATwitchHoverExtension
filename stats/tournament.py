@@ -1,0 +1,273 @@
+"""The Archives tournament API provider.
+
+This runs inside the stats service, not in the viewer. The public tournament
+API is undocumented; the contract we verified is in docs/TOURNAMENT-API.md.
+
+Why we resolve a tournament from the players instead of using player/profile:
+the profile endpoint aggregates a player across tournaments (a sub can appear
+on teams in multiple divisions), so it is not a per-split view. The tournament
+`/stats` and `/standings` endpoints are scoped to one tournament/team.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+
+BASE = "https://thearchiveslol.com"
+TIMEOUT = 3.0
+TTL = 300.0
+
+_LOCK = None
+_CACHE: dict = {
+    "tournaments_at": 0.0,
+    "tournaments": [],
+    "rosters_at": 0.0,
+    "memberships": {},
+    "season_at": 0.0,
+    "season": {},
+    "snapshots": {},
+}
+
+
+def _fetch(path: str) -> dict:
+    url = BASE + path
+    req = urllib.request.Request(url, headers={"User-Agent": "TA-overlay/1.0"})
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        payload = json.loads(resp.read())
+    if not payload.get("ok"):
+        raise ValueError(payload.get("error") or "tournament API error")
+    return payload.get("data") or {}
+
+
+def _tournaments() -> list:
+    now = time.time()
+    if _CACHE["tournaments"] and now - _CACHE["tournaments_at"] < TTL:
+        return _CACHE["tournaments"]
+    data = _fetch("/api/tournaments")
+    active = [t for t in data if str(t.get("active")) == "1"]
+    # Keep the list useful even during a quiet period.
+    _CACHE["tournaments"] = active or data[:8]
+    _CACHE["tournaments_at"] = now
+    return _CACHE["tournaments"]
+
+
+def _season_map() -> dict:
+    now = time.time()
+    if _CACHE["season"] and now - _CACHE["season_at"] < TTL:
+        return _CACHE["season"]
+    year = datetime.now(timezone.utc).year
+    data = _fetch(f"/api/seasons/config?year={year}")
+    result = {}
+    for split, rows in (data.get("splits") or {}).items():
+        for row in rows or []:
+            tid = row.get("tournament_id")
+            if tid is None:
+                continue
+            result[int(tid)] = {
+                "split": split,
+                "division": row.get("division_label") or row.get("division_slug"),
+                "display": row.get("display_name") or row.get("tournament_name"),
+                "sort": row.get("sort_order") or 0,
+            }
+    _CACHE["season"] = result
+    _CACHE["season_at"] = now
+    return result
+
+
+def _memberships() -> dict:
+    now = time.time()
+    if _CACHE["memberships"] and now - _CACHE["rosters_at"] < TTL:
+        return _CACHE["memberships"]
+    tournaments = _tournaments()
+    result: dict[str, list] = {}
+
+    def fetch_one(t: dict):
+        tid = int(t["tournament_id"])
+        try:
+            data = _fetch(f"/api/tournament/{tid}/rosters")
+        except Exception:  # noqa: BLE001
+            return tid, {}
+        return tid, data
+
+    with ThreadPoolExecutor(max_workers=min(7, max(1, len(tournaments)))) as pool:
+        rosters = list(pool.map(fetch_one, tournaments))
+
+    for tid, data in rosters:
+        for team, players in (data.get("rosters") or {}).items():
+            roles = (data.get("roles") or {}).get(team) or {}
+            for player in players or []:
+                puuid = player.get("puuid")
+                if not puuid:
+                    continue
+                result.setdefault(puuid, []).append({
+                    "tid": tid,
+                    "team": team,
+                    "role": roles.get(puuid),
+                })
+    _CACHE["memberships"] = result
+    _CACHE["rosters_at"] = now
+    return result
+
+
+def _snapshot(tid: int) -> dict:
+    now = time.time()
+    cached = _CACHE["snapshots"].get(tid)
+    if cached and now - cached["at"] < TTL:
+        return cached
+
+    def fetch(path: str):
+        try:
+            return _fetch(path)
+        except Exception:  # noqa: BLE001
+            return {}
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        stats, standings = list(pool.map(fetch, (
+            f"/api/tournament/{tid}/stats",
+            f"/api/tournament/{tid}/standings",
+        )))
+    snap = {"at": now, "stats": stats, "standings": standings}
+    _CACHE["snapshots"][tid] = snap
+    return snap
+
+
+def _resolve_side(puuids: list, memberships: dict) -> tuple[int, str] | None:
+    counts: dict[tuple[int, str], int] = {}
+    for puuid in puuids:
+        for item in memberships.get(puuid, []):
+            key = (item["tid"], item["team"])
+            counts[key] = counts.get(key, 0) + 1
+    if not counts:
+        return None
+    best = max(counts.values())
+    if best < 3:
+        return None
+    # Newest tournament wins a tie; the ids are chronological in this API.
+    tied = [k for k, v in counts.items() if v == best]
+    return max(tied, key=lambda k: k[0])
+
+
+def _team_row(snapshot: dict, team: str) -> dict:
+    for row in (snapshot.get("stats") or {}).get("stats") or []:
+        if row.get("team") == team:
+            return row
+    return {}
+
+
+def _standing_row(snapshot: dict, team: str) -> dict:
+    for row in (snapshot.get("standings") or {}).get("standings") or []:
+        if row.get("team") == team:
+            return row
+    return {}
+
+
+def _player_row(snapshot: dict, team: str, puuid: str) -> dict:
+    players = (snapshot.get("stats") or {}).get("playersByTeam") or {}
+    for row in players.get(team) or []:
+        if row.get("puuid") == puuid:
+            return row
+    return {}
+
+
+def _roster(snapshot: dict, team: str) -> list:
+    # stats/standings do not carry the roster; callers can use the membership
+    # data. Kept as a small helper for a future team card.
+    return []
+
+
+def _tournament_info(tid: int) -> dict:
+    meta = _season_map().get(tid) or {}
+    name = meta.get("display")
+    if not name:
+        for t in _tournaments():
+            if int(t.get("tournament_id", -1)) == tid:
+                name = (t.get("name") or "").replace("_", " ").title()
+                break
+    return {
+        "id": tid,
+        "name": name or f"Tournament {tid}",
+        "split": meta.get("split"),
+        "division": meta.get("division"),
+    }
+
+
+def attach(existing: dict, roster: list) -> None:
+    """Attach a `tournament` block to player payloads, in place.
+
+    `roster` is the live bridge list; slots carry blue-/red- prefixes. The
+    player payloads are keyed by Riot ID. Any failure is silent: tournament
+    stats are an enhancement, not a dependency.
+    """
+    if not existing or not roster:
+        return
+    try:
+        memberships = _memberships()
+    except Exception:  # noqa: BLE001
+        return
+
+    by_slot_side: dict[str, list[str]] = {"blue": [], "red": []}
+    for player in roster:
+        slot = str(player.get("slot") or "")
+        side = slot.split("-", 1)[0]
+        if side not in by_slot_side:
+            continue
+        entry = existing.get(player.get("displayName"))
+        puuid = (entry or {}).get("puuid")
+        if puuid:
+            by_slot_side[side].append(puuid)
+
+    resolved: dict[int, tuple[int, str]] = {}
+    for side, puuids in by_slot_side.items():
+        if not puuids:
+            continue
+        pair = _resolve_side(puuids, memberships)
+        if pair:
+            resolved[side] = pair
+
+    snapshots: dict[int, dict] = {}
+    for side, (tid, team) in resolved.items():
+        if tid not in snapshots:
+            snapshots[tid] = _snapshot(tid)
+        snap = snapshots[tid]
+        team_row = _team_row(snap, team)
+        standing = _standing_row(snap, team)
+        info = _tournament_info(tid)
+        for player in roster:
+            if not str(player.get("slot") or "").startswith(side + "-"):
+                continue
+            entry = existing.get(player.get("displayName"))
+            puuid = (entry or {}).get("puuid")
+            if not puuid:
+                continue
+            row = _player_row(snap, team, puuid)
+            if not row:
+                continue
+            entry["tournament"] = {
+                **info,
+                "team": team,
+                "role": row.get("mainRole") or (memberships.get(puuid) or [{}])[0].get("role"),
+                "games": row.get("games") or 0,
+                "wins": row.get("wins") or 0,
+                "losses": row.get("losses") or 0,
+                "winPct": row.get("winPct"),
+                "kda": row.get("kda"),
+                "avgKills": row.get("avgKills"),
+                "avgDeaths": row.get("avgDeaths"),
+                "avgAssists": row.get("avgAssists"),
+                "csPerMin": row.get("csPerMin"),
+                "killParticipation": row.get("killParticipation"),
+                "avgDamage": row.get("avgDamage"),
+                "dmgPerMin": row.get("dmgPerMin"),
+                "avgGold": row.get("avgGold"),
+                "avgVision": row.get("avgVision"),
+                "firstBloodPct": row.get("firstBloodPct"),
+                "teamStats": {
+                    **team_row,
+                    "standing": standing,
+                },
+            }

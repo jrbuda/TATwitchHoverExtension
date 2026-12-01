@@ -312,18 +312,71 @@
       };
     }
 
+    if (view === 'tournament') {
+      return {
+        tournament: stats.tournament || null,
+        ranked: stats.ranked,
+        mastery: stats.mastery
+      };
+    }
+
     return { ranked: stats.ranked, mastery: stats.mastery };
   }
 
   function controls(ctx) {
-    var view = ctx.view || 'champion';
-    var tabs = [['champion', 'Champion'], ['all', 'All'],
-                ['ranked', 'SoloQ'], ['history', 'History']]
+    var view = ctx.view || 'tournament';
+    var tabs = [['tournament', 'Tournament'], ['champion', 'Champion'],
+                ['all', 'All'], ['ranked', 'SoloQ'], ['history', 'History']]
       .map(function (t) {
         return '<button type="button" class="ta-tab' + (view === t[0] ? ' is-on' : '') +
           '" data-view="' + t[0] + '">' + t[1] + '</button>';
       }).join('');
     return '<div class="ta-controls"><div class="ta-tabs">' + tabs + '</div></div>';
+  }
+
+  function roleLabel(role) {
+    return ({
+      TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MID', MID: 'MID',
+      BOTTOM: 'BOT', ADC: 'BOT', UTILITY: 'SUPPORT', SUPPORT: 'SUPPORT'
+    })[role] || role || '';
+  }
+
+  function renderTournament(ctx) {
+    var t = ctx.stats && ctx.stats.tournament;
+    if (!t) {
+      return '<div class="ta-card__msg">No tournament profile for this player.</div>';
+    }
+    var standing = (t.teamStats && t.teamStats.standing) || {};
+    var teamWins = t.teamStats && t.teamStats.wins;
+    var teamLosses = t.teamStats && t.teamStats.losses;
+    var seed = standing.seed ? 'Seed ' + standing.seed : '';
+    var teamLine = [];
+    if (teamWins !== undefined) teamLine.push('Team ' + teamWins + 'W ' + teamLosses + 'L');
+    if (seed) teamLine.push(seed);
+    if (standing.points !== undefined) teamLine.push(standing.points + ' pts');
+    return '' +
+      '<div class="ta-team">' +
+        '<div class="ta-team__name">' + esc(t.team) + '</div>' +
+        '<div class="ta-team__meta">' + esc(t.name) +
+          (t.role ? ' \u00b7 ' + esc(roleLabel(t.role)) : '') + '</div>' +
+      '</div>' +
+      '<div class="ta-season">' +
+        '<div class="ta-season__record">' + (t.wins || 0) + 'W ' + (t.losses || 0) + 'L</div>' +
+        '<div class="ta-season__sub">' + Math.round(t.winPct || 0) + '% \u00b7 ' +
+          dec(t.kda, 2) + ' KDA \u00b7 ' + dec(t.csPerMin, 1) + ' CS/min \u00b7 ' +
+          Math.round(t.killParticipation || 0) + '% KP</div>' +
+      '</div>' +
+      '<div class="ta-grid">' +
+        '<div class="ta-cell"><b>' + dec(t.kda, 2) + '</b><span>KDA</span></div>' +
+        '<div class="ta-cell"><b>' + dec(t.csPerMin, 1) + '</b><span>CS/min</span></div>' +
+        '<div class="ta-cell"><b>' + Math.round(t.killParticipation || 0) + '%</b><span>KP</span></div>' +
+        '<div class="ta-cell"><b>' + Math.round(t.dmgPerMin || 0) + '</b><span>DMG/min</span></div>' +
+      '</div>' +
+      (teamLine.length
+        ? '<div class="ta-team__standing">' + esc(teamLine.join(' \u00b7 ')) + '</div>'
+        : '') +
+      '<div class="ta-meta"><span>' + esc(t.name) + '</span>' +
+        '<span>Tournament \u00b7 ' + (t.games || 0) + ' games</span></div>';
   }
 
   /* --------------------------------------------------------------- designs --- */
@@ -434,8 +487,8 @@
       ctx = {
         champ: ctx.champ,
         player: ctx.player,
-        view: view || 'champion',
-        stats: viewData(ctx.stats, view || 'champion', ctx.champ)
+        view: view || 'tournament',
+        stats: viewData(ctx.stats, view || 'tournament', ctx.champ)
       };
 
       var body;
@@ -449,7 +502,9 @@
           : 'Riot history unavailable for this player';
         body = '<div class="ta-card__msg">' + esc(text) + '</div>';
       } else {
-        if (ctx.view === 'all' && ctx.stats.pool) {
+        if (ctx.view === 'tournament') {
+          body = renderTournament(ctx);
+        } else if (ctx.view === 'all' && ctx.stats.pool) {
           body = renderPool(ctx);
         } else if (ctx.view === 'ranked' && ctx.stats.season) {
           body = renderRanked(ctx);

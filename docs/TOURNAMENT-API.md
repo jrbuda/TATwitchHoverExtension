@@ -4,6 +4,16 @@ Observed 2026-12-01 against `https://thearchiveslol.com`. There is no
 published documentation; this is the contract we verified from live responses.
 The website dev gave permission to explore the API.
 
+Observed during exploration:
+
+- 33 tournaments, 7 active divisions.
+- Tournament 64 (Atakhan) ran from 2026-10-17 to 2026-12-01 in the games
+  feed: about 6.5 weeks including the current stage.
+- 58 players appear on more than one team across the active divisions, so a
+  player can genuinely have multiple current teams.
+- `player/profile` aggregates across tournaments. One player had 58 games
+  across two teams from April through November. It is **not** a per-split view.
+
 The API is public and JSON-only. We have not seen an auth requirement. It
 should still be called **server-side** by `stats/riot_stats.py`, never by the
 Twitch extension: no new CSP allowlist, no CORS dependency, and the API's
@@ -233,13 +243,10 @@ the ban feed is not populated yet. Do not make a card depend on it.
 }
 ```
 
-This is the natural card integration: one call per live player, keyed by the
-puuid already in the Riot stats payload. It gives team/division/split, role,
-aggregate tournament stats, champion breakdown and recent tournament games.
-
-The exact scope of the aggregate (current tournament vs all tournaments for
-that team) is not documented. `currentTeams` describes the current team; the
-card should label these as **Tournament** stats, not "career" stats.
+This is useful for a career view, but it is **not** the current split:
+`currentTeams` can contain several teams and the aggregate spans tournaments.
+For the hover card, use the tournament-scoped `/stats` and `/standings` data
+instead, resolved from the players on each side.
 
 ### Player smurfs
 
@@ -330,9 +337,16 @@ These were tried and returned 404 (do not build on them):
 
 Do this server-side in `stats/riot_stats.py`, behind the existing relay:
 
-1. **Profile by puuid** for each of the ten players. Cache successful profiles
-   for ~5 minutes. One HTTP call per player per match, not per hover.
-2. Add a `tournament` object to `/stats/player`:
+1. On warm, fetch `/api/tournaments`, keep `active == 1`, then fetch each active
+   tournament's rosters. Cache for ~5 minutes. Build `puuid -> [(tid, team,
+   role)]`.
+2. For each side, count the `(tid, team)` pairs across its five puuids and take
+   the pair with the most players. Require at least 3/5 so a mixed or broken
+   roster does not produce a confident wrong team. Tie-break on the newer
+   tournament id.
+3. Fetch that tournament's `/stats` and `/standings` once. Find the team row,
+   the standing row, and the player row by puuid. Add a `tournament` object to
+   `/stats/player` from the **tournament-scoped** rows:
 
 ```json
 "tournament": {
@@ -343,28 +357,38 @@ Do this server-side in `stats/riot_stats.py`, behind the existing relay:
   "games": 2, "wins": 2, "losses": 0, "winPct": 100,
   "kda": 6.5, "csPerMin": 8.4, "killParticipation": 29,
   "avgDamage": 9292, "avgGold": 9174, "avgVision": 19,
-  "champions": [ ... ],
-  "recent": [ ... ]
+   "teamStats": { "wins": 7, "losses": 6, "avgDragons": 2.4 }
 }
 ```
 
-3. On failure/timeout, omit `tournament`; the Riot card still renders.
-4. Add a **Tournament** tab to the card:
+4. On failure/timeout, omit `tournament`; the Riot card still renders.
+5. Add a **Tournament** tab to the card:
    - team, division/split, role
    - tournament games / W-L / win%
    - KDA, CS/min, KP, DMG/min
-   - top 3 tournament champions
-   - last 3-5 tournament matches (champion, K/D/A, result, opponent)
+   - team record and standing seed/points
    - a clear "No tournament profile" state for unlisted players.
-5. Do not add the API domain to the extension CSP. The viewer only talks to
+6. Do not add the API domain to the extension CSP. The viewer only talks to
    our `/stats` endpoint.
-6. Add `thearchiveslol.com` to the privacy notice as a data source before
+7. Add `thearchiveslol.com` to the privacy notice as a data source before
    release. The API is public tournament data, but it is still a new processor.
+
+### Team logo hotspots
+
+The new top/bottom frame has gold team-logo zones at 2560x1440:
+
+```text
+left  x 387..556,  y 1..80    -> 1920x1080: x 290..417,  y 1..60
+right x 2017..2188, y 1..81   -> 1920x1080: x 1513..1641, y 1..60
+```
+
+Those are good hover targets. Resolve the side's team with the same majority
+rule, then show a team card with the standings row, team stats and roster.
+There is no team-logo asset in the API, so the card is text-only until the
+website exposes branding. The gold zones are the hit areas, not new artwork.
 
 ## Open questions for the website dev
 
-- Is `player/profile` scoped to the current tournament, the current split, or
-  all tournaments for that player?
 - Is there a stable player id separate from puuid, or is puuid the contract?
 - What are the rate limits / expected caching on the API?
 - Will `ban-stats` be populated, or should it stay out of scope?

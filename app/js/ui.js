@@ -106,7 +106,7 @@
       function renderCard(champ, slotId) {
         var player = state.players && state.players[slotId];
         var riotId = player && player.displayName;
-        var view = (state.views && state.views[slotId]) || 'champion';
+        var view = (state.views && state.views[slotId]) || 'tournament';
         var stats = riotId ? TA.stats.cached(riotId) : null;
 
         card.setAttribute('data-champ', String(champ.id));
@@ -160,7 +160,7 @@
         }).catch(function (err) {
           if (card.getAttribute('data-slot') !== slotId) return;
           card.innerHTML = TA.cards.render(
-            (state.views && state.views[slotId]) || 'champion',
+            (state.views && state.views[slotId]) || 'tournament',
             {
             champ: champ,
             player: state.players && state.players[slotId],

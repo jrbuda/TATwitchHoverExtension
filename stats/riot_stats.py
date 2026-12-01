@@ -39,6 +39,8 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
+import tournament
+
 RIOT_API_KEY = os.environ.get("RIOT_API_KEY", "").strip()
 PLATFORM = os.environ.get("RIOT_PLATFORM", "na1")
 REGION = os.environ.get("RIOT_REGION", "americas")
@@ -722,6 +724,10 @@ def _warm(roster: list, signature: str, retry: bool = False) -> None:
     with LOCK:
         existing = dict(STORE["players"]) if retry else {}
     existing.update(dict(results))
+    try:
+        tournament.attach(existing, roster)
+    except Exception as exc:  # noqa: BLE001
+        log(f"! tournament stats skipped: {type(exc).__name__}")
     with LOCK:
         STORE.update(
             {

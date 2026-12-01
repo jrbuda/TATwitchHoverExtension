@@ -112,7 +112,7 @@ app/                    the overlay (plain static files, no build step)
   js/sources.js         champion-data adapters (ddragon | stub | group)
   js/live.js            polls the bridge/relay for the roster
   js/stats.js           polls /stats/player for cached Riot history
-  js/cards.js           tab layouts: summary, pool, SoloQ dashboard, history
+  js/cards.js           tab layouts: tournament, summary, pool, SoloQ dashboard, history
   js/ui.js              hotspot layer, hover card, status banner
   js/main.js            query params and bootstrap
   js/twitch.js          Twitch.ext binding + local shim

@@ -117,10 +117,13 @@ hover. The endpoint returns `202` while warming and the card shows a loading sta
 lives in `/etc/the-archives/riot.env` on the relay host and never reaches the browser.
 Endpoints and the data shape are in [stats/README.md](stats/README.md).
 
-The card is interactive, with four tabs:
+The card is interactive, with five tabs:
 
-- **Champion** (default) — the season SoloQ record for the champion in this match, plus that
-  champion's last 10 games. This is the Summary layout.
+- **Tournament** (default) — the player's current tournament/team, tournament record and
+  tournament-scoped stats. Resolved from the five players on each side, because players can
+  sub on teams in multiple divisions.
+- **Champion** — the season SoloQ record for the champion in this match, plus that
+  champion's last 10 games.
 - **All** — the SoloQ champion pool, top 10 by games, with W-L and win%.
 - **SoloQ** — current rank, split record, annual season totals, streaks and average game length.
 - **History** — the last 10 games on this champion with KDA, CS, CS/min, KP, **total damage**

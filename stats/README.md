@@ -63,6 +63,42 @@ until the year boundary is reached). Typical players finish in one to three
 minutes; the theoretical worst case (ten players with ~2,300 ranked games
 each) is ~9 minutes at the safe rate.
 
+## Tournament stats
+
+`tournament.py` calls the public API at `thearchiveslol.com` server-side and
+attaches a `tournament` object to each warmed player. The API contract is in
+[docs/TOURNAMENT-API.md](../docs/TOURNAMENT-API.md).
+
+- On warm, fetch the active tournaments and their rosters (cached 5 minutes).
+- For each side, count the `(tournament, team)` pairs across its five puuids
+  and take the majority (at least 3/5). This is required because 58 players
+  appear on multiple teams across active divisions.
+- Fetch that tournament's `/stats` and `/standings` once; attach the player row,
+  team row, standing and tournament display name.
+- `player/profile` is **not** used for the card: it aggregates across
+  tournaments (one observed player had 58 games across two teams).
+- Failure/timeout omits `tournament`; Riot card data is unaffected.
+- No API key. The API is public, but it is still a new data processor; the
+  privacy notice lists `thearchiveslol.com`.
+
+The payload addition:
+
+```jsonc
+"tournament": {
+  "id": 64, "name": "Autumn Split 2026 — Atakhan",
+  "split": "autumn", "division": "Atakhan",
+  "team": "UAESA Amber", "role": "JUNGLE",
+  "games": 13, "wins": 7, "losses": 6, "winPct": 54,
+  "kda": 3.18, "csPerMin": 7.1, "killParticipation": 42,
+  "dmgPerMin": 548,
+  "teamStats": { "wins": 7, "losses": 6, "standing": { "seed": 4 } }
+}
+```
+
+The card's **Tournament** tab is the default. Team logo hover cards are not
+implemented yet; the measured top gold hit zones are documented in the API
+contract.
+
 ## Environment
 
 | Variable | Default | Notes |

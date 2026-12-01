@@ -13,7 +13,7 @@
      debug=1                     show hotspot outlines
      slot=blue-2                 pin one card open
      frame=<url>                 draw broadcast artwork behind the hotspots
-     view=champion|all|ranked|history   default data tab (default champion)
+     view=tournament|champion|all|ranked|history   default data tab (default tournament)
      views=blue-1:all,red-3:history             per-slot data tab overrides
      stats=<base url>            override the stats service origin
    ========================================================================== */
@@ -71,7 +71,7 @@
   }
 
   function dataViews(q) {
-    var fallback = q.view || 'champion';
+    var fallback = q.view || 'tournament';
     var map = {};
     SLOT_ORDER.forEach(function (key) { map[key] = fallback; });
     if (q.views) {
