@@ -74,7 +74,9 @@ TheArchivesOverlay.exe --publish https://overlay.budaslounge.com/api/publish --t
 ```
 
 Ask the maintainer for your token (it is not in this file, and never commit it). Easiest is a
-shortcut with those arguments baked in; `Start Overlay.bat` forwards arguments the same way.
+shortcut with those arguments baked in. In the repo, `Publish Overlay.bat` reads
+`relay\relay-token.txt` and starts the published bridge; `Start Overlay.bat` is the local/OBS
+launcher and does not publish.
 Leave the app running for the whole cast — the publish doubles as a heartbeat, and the
 extension shows its honest "no live data" banner about 15 seconds after it stops.
 
