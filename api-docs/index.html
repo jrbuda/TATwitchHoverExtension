@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>The Archives Tournament API — Reference</title>
-  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css">
+  <link rel="stylesheet" href="./vendor/swagger-ui.css">
   <style>
     :root { color-scheme: light; }
     body { margin: 0; background: #fafafa; }
@@ -34,14 +34,14 @@
     <strong>The Archives Tournament API</strong>
     <a href="./openapi.yaml" download>Download OpenAPI YAML</a>
     <span class="note">
-      Observed reference, not an official spec. Browser “Try it out” is disabled because
+      Observed reference, not an official spec. “Try it out” is off by default because
       the API currently returns <code>CORS blocked: https://overlay.budaslounge.com</code>.
-      The schemas and examples still work; enable this origin in CORS to make the page live.
+      If this folder is served from the API origin, append <code>?try=1</code> to enable it.
     </span>
   </div>
   <div id="swagger-ui"></div>
-  <script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
-  <script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-standalone-preset.js"></script>
+  <script src="./vendor/swagger-ui-bundle.js"></script>
+  <script src="./vendor/swagger-ui-standalone-preset.js"></script>
   <script src="./swagger-initializer.js"></script>
 </body>
 </html>
