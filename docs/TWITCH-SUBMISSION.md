@@ -27,8 +27,9 @@ build; the legal pages are served at the URLs below.
 > The Archives Champion Hover adds a hover layer to The Archives' League of Legends
 > broadcast. Hover a champion portrait down the left or right edge to see the
 > champion's abilities, the player's ranked standing, their record on that
-> champion, and recent games. The card is a tooltip: it does not block the
-> Twitch player controls.
+> champion, recent games, and their current tournament/team record. Hover the
+> team-logo zones at the top for the team's tournament standing and roster. The
+> card is a tooltip: it does not block the Twitch player controls.
 >
 > Data comes from Riot's Live Client Data API via the caster's PC, a small
 > public relay, and Riot's public Data Dragon and Match APIs. Viewers install
@@ -49,17 +50,22 @@ build; the legal pages are served at the URLs below.
 | Allowlist for Image Domains | `https://ddragon.leagueoflegends.com`, `https://overlay.budaslounge.com` |
 | Allowlist for Media Domains | *(none)* |
 
-The extension also requests nothing from other origins; the tournament API, when
-added, will be called by the relay, not the viewer.
+The tournament API is called by the stats service, and team logos are proxied
+through `/stats/icon`; the viewer still contacts only Twitch, Data Dragon and
+our overlay host.
 
 ## Walkthrough guide (for reviewers)
 
 > Activate the extension on a live channel. Hover any champion portrait on the
 > left or right edge of the video. A card opens beside the portrait.
 >
-> The card has four tabs: Champion (season record for the champion in this
-> match), All (the player's SoloQ champion pool), SoloQ (rank and season
-> stats) and History (last ten games). Click a tab to switch.
+> The card opens on Tournament: the player's current team, tournament record,
+> KDA/CS/KP/damage and team standing. The other tabs are Champion (season record
+> for the champion in this match), All (the player's SoloQ champion pool), SoloQ
+> (rank and season stats) and History (last ten games). Click a tab to switch.
+>
+> Hover the two gold team-logo zones at the very top of the frame for a team
+> card with seed, record, team stats and the starting roster.
 >
 > Data without a live game: the extension shows a demo roster with a red
 > "Live match data unavailable" banner. That is the designed fallback, not an
