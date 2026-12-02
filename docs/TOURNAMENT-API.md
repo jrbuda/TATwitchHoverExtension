@@ -4,6 +4,10 @@ Observed 2026-12-01 against `https://thearchiveslol.com`. There is no
 published documentation; this is the contract we verified from live responses.
 The website dev gave permission to explore the API.
 
+**Browsable reference:** <https://overlay.budaslounge.com/api-docs/>.
+Live "Try it out" is disabled because the tournament API currently rejects
+browser CORS from the docs origin; the schemas and examples are still usable.
+
 Observed during exploration:
 
 - 33 tournaments, 7 active divisions.

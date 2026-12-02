@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Archives Tournament API — Reference</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css">
+  <style>
+    :root { color-scheme: light; }
+    body { margin: 0; background: #fafafa; }
+    .ta-docs-bar {
+      background: #101820;
+      color: #e8e2d4;
+      padding: 14px 22px;
+      font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 24px;
+      align-items: center;
+    }
+    .ta-docs-bar strong { color: #c8aa6e; font-weight: 600; }
+    .ta-docs-bar a { color: #9fd4f0; }
+    .ta-docs-bar .note { color: #b9b2a2; max-width: 980px; }
+    .ta-docs-bar code {
+      background: #1d2833; color: #f0e6d2; padding: 1px 5px; border-radius: 3px;
+    }
+    .swagger-ui .topbar { display: none; }
+    .swagger-ui .info { margin: 28px 0 18px; }
+    .swagger-ui .info .title { font-family: Georgia, "Times New Roman", serif; }
+  </style>
+</head>
+<body>
+  <div class="ta-docs-bar">
+    <strong>The Archives Tournament API</strong>
+    <a href="./openapi.yaml" download>Download OpenAPI YAML</a>
+    <span class="note">
+      Observed reference, not an official spec. Browser “Try it out” is disabled because
+      the API currently returns <code>CORS blocked: https://overlay.budaslounge.com</code>.
+      The schemas and examples still work; enable this origin in CORS to make the page live.
+    </span>
+  </div>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
+  <script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-standalone-preset.js"></script>
+  <script src="./swagger-initializer.js"></script>
+</body>
+</html>

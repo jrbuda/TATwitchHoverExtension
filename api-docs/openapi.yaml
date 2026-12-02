@@ -1,0 +1,739 @@
+openapi: 3.0.3
+info:
+  title: The Archives Tournament API
+  version: 0.1.0-observed
+  description: |
+    API observed from the public site on 2026-12-01. This is not an official
+    spec; it describes the response shapes we verified.
+
+    All JSON responses use an envelope: `{ "ok": true, "data": ... }` on
+    success and `{ "ok": false, "error": "..." }` on failure.
+
+    **CORS note:** the API currently rejects browser requests from
+    `https://overlay.budaslounge.com` with `CORS blocked`. Live "Try it out"
+    is disabled here. Use the schemas/examples, or call the API server-side.
+
+    **IDs:** tournament is an integer; player is Riot `puuid`; match is Riot
+    match id such as `NA1_5684915053` (not the numeric series id).
+  contact:
+    name: The Archives overlay integration
+servers:
+  - url: https://thearchiveslol.com
+    description: Observed production host
+tags:
+  - name: Tournaments
+  - name: Players
+  - name: Matches
+  - name: Seasons
+  - name: Assets
+paths:
+  /api/tournaments:
+    get:
+      tags: [Tournaments]
+      summary: List tournaments
+      description: Returns all tournaments, newest first. The `active` query parameter is ignored.
+      operationId: listTournaments
+      responses:
+        '200':
+          description: Tournament list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Tournament' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/tournament/{id}/rosters:
+    get:
+      tags: [Tournaments]
+      summary: Tournament rosters
+      description: Team rosters, five mains, and puuid-to-role mapping.
+      operationId: getTournamentRosters
+      parameters:
+        - $ref: '#/components/parameters/TournamentId'
+      responses:
+        '200':
+          description: Rosters
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean }
+                  data: { $ref: '#/components/schemas/Rosters' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/tournament/{id}/matches:
+    get:
+      tags: [Tournaments]
+      summary: Series and games
+      description: Series schedule/results with each game's Riot match id and game date.
+      operationId: getTournamentMatches
+      parameters:
+        - $ref: '#/components/parameters/TournamentId'
+      responses:
+        '200':
+          description: Series page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean }
+                  data: { $ref: '#/components/schemas/SeriesPage' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/tournament/{id}/standings:
+    get:
+      tags: [Tournaments]
+      summary: Tournament standings
+      operationId: getTournamentStandings
+      parameters:
+        - $ref: '#/components/parameters/TournamentId'
+      responses:
+        '200':
+          description: Standings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean }
+                  data: { $ref: '#/components/schemas/StandingsPage' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/tournament/{id}/stats:
+    get:
+      tags: [Tournaments]
+      summary: Team and player tournament stats
+      description: Team aggregates plus one row per player in the tournament.
+      operationId: getTournamentStats
+      parameters:
+        - $ref: '#/components/parameters/TournamentId'
+      responses:
+        '200':
+          description: Tournament stats
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean }
+                  data: { $ref: '#/components/schemas/TournamentStats' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/tournament/{id}/meta-stats:
+    get:
+      tags: [Tournaments]
+      summary: Tournament-wide meta stats
+      description: 22 labeled rows (categories overview, combat, objectives, champions, players). Some display values are placeholders; treat as an overview feed.
+      operationId: getTournamentMetaStats
+      parameters:
+        - $ref: '#/components/parameters/TournamentId'
+      responses:
+        '200':
+          description: Meta stats
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean }
+                  data: { $ref: '#/components/schemas/MetaStats' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/tournament/{id}/ban-stats:
+    get:
+      tags: [Tournaments]
+      summary: Ban stats
+      description: Observed empty (`totalGamesWithDrafts` = 0) for tournaments 64, 63 and 62.
+      operationId: getTournamentBanStats
+      parameters:
+        - $ref: '#/components/parameters/TournamentId'
+      responses:
+        '200':
+          description: Ban stats
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean }
+                  data: { $ref: '#/components/schemas/BanStats' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/player/{puuid}/profile:
+    get:
+      tags: [Players]
+      summary: Player tournament profile
+      description: |
+        **Aggregates across tournaments.** A player can appear on multiple
+        current teams; this endpoint is not a per-split view. Use the
+        tournament-scoped `/api/tournament/{id}/stats` for the current split.
+      operationId: getPlayerProfile
+      parameters:
+        - $ref: '#/components/parameters/Puuid'
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean }
+                  data: { $ref: '#/components/schemas/PlayerProfile' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/player/{puuid}/smurfs:
+    get:
+      tags: [Players]
+      summary: Player smurf list
+      description: Observed as an empty array; not used by the overlay.
+      operationId: getPlayerSmurfs
+      parameters:
+        - $ref: '#/components/parameters/Puuid'
+      responses:
+        '200':
+          description: Smurfs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      smurfs:
+                        type: array
+                        items: { type: object, additionalProperties: true }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/match/{matchId}:
+    get:
+      tags: [Matches]
+      summary: Match detail
+      description: Riot Match-V5 `raw` payload plus the site's `parsed` team view.
+      operationId: getMatch
+      parameters:
+        - $ref: '#/components/parameters/MatchId'
+      responses:
+        '200':
+          description: Match detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean }
+                  data: { $ref: '#/components/schemas/MatchDetail' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/match/{matchId}/gold-timeline:
+    get:
+      tags: [Matches]
+      summary: Gold timeline
+      description: One point per minute.
+      operationId: getMatchGoldTimeline
+      parameters:
+        - $ref: '#/components/parameters/MatchId'
+      responses:
+        '200':
+          description: Gold timeline
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean }
+                  data: { $ref: '#/components/schemas/GoldTimeline' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/seasons/config:
+    get:
+      tags: [Seasons]
+      summary: Season/split configuration
+      description: |
+        Groups tournaments by year/split. `start_date` and `end_date` are
+        currently null. Derive a split start from the earliest played game in
+        the tournament matches feed instead.
+      operationId: getSeasonConfig
+      parameters:
+        - name: year
+          in: query
+          required: true
+          schema: { type: integer, example: 2026 }
+      responses:
+        '200':
+          description: Season config
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean }
+                  data: { $ref: '#/components/schemas/SeasonConfig' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /icons/{slug}.png:
+    get:
+      tags: [Assets]
+      summary: Team logo
+      description: Standardized 512x512 PNG. Slug is the team name with every run of non-alphanumeric characters replaced by `_`.
+      operationId: getTeamIcon
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string, example: AEON_Javengers }
+      responses:
+        '200':
+          description: PNG image
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        '404': { description: Team icon not found }
+
+components:
+  parameters:
+    TournamentId:
+      name: id
+      in: path
+      required: true
+      description: Numeric tournament id, e.g. 64.
+      schema: { type: integer, example: 64 }
+    Puuid:
+      name: puuid
+      in: path
+      required: true
+      description: Riot puuid, not a numeric player id.
+      schema: { type: string, example: QNOjomdpJFTF8TKw-WTyqurPl_HcDKESTGVuRs58MvnQvzO7Oj2a453TVqU5ZIkuPJenJ3Idtu_uiw }
+    MatchId:
+      name: matchId
+      in: path
+      required: true
+      description: Riot match id (e.g. NA1_5684915053); not the numeric series id.
+      schema: { type: string, example: NA1_5684915053 }
+
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [ok, error]
+      properties:
+        ok: { type: boolean, example: false }
+        error: { type: string, example: 'Route not found: /api/...' }
+
+    Tournament:
+      type: object
+      required: [tournament_id, name, active]
+      properties:
+        tournament_id: { type: integer, example: 64 }
+        name: { type: string, example: autumn_split_2026_atakhan_division }
+        challonge_link: { type: string, format: uri, nullable: true }
+        active: { type: integer, enum: [0, 1], example: 1 }
+        current_stage: { type: integer, example: 2 }
+        tournament_games_db_name: { type: string }
+        team_count: { type: string, example: '10', description: Observed as a string }
+      additionalProperties: true
+
+    RosterPlayer:
+      type: object
+      required: [puuid, gameName, tagLine]
+      properties:
+        puuid: { type: string }
+        gameName: { type: string, example: outsider }
+        tagLine: { type: string, example: '16204' }
+        profileIconId: { type: integer, nullable: true, example: 7221 }
+      additionalProperties: true
+
+    Rosters:
+      type: object
+      required: [tournamentId, rosters, mains, roles]
+      properties:
+        tournamentId: { type: integer, example: 64 }
+        rosters:
+          type: object
+          additionalProperties:
+            type: array
+            items: { $ref: '#/components/schemas/RosterPlayer' }
+        mains:
+          type: object
+          description: Five puuids per team.
+          additionalProperties:
+            type: array
+            items: { type: string }
+        roles:
+          type: object
+          description: Team -> puuid -> role.
+          additionalProperties:
+            type: object
+            additionalProperties: { type: string, example: TOP }
+      additionalProperties: true
+
+    SeriesGame:
+      type: object
+      required: [matchId]
+      properties:
+        matchId: { type: string, example: NA1_5684915053 }
+        duration: { type: integer, example: 1530 }
+        gameDate: { type: string, format: date-time, nullable: true }
+        t1Won: { type: boolean, nullable: true }
+        blueSideTeam: { type: string, nullable: true }
+        draftLink: { type: string, nullable: true }
+        replayUrl: { type: string, nullable: true }
+        replayViewUrl: { type: string, nullable: true }
+      additionalProperties: true
+
+    Series:
+      type: object
+      required: [id, team1, team2]
+      properties:
+        id: { type: integer, example: 28 }
+        team1: { type: string, example: UAESA Amber }
+        team2: { type: string, example: Wilfrid Laurier University }
+        seriesType: { type: string, example: normal }
+        scheduledTime: { type: string, nullable: true, example: 'November 22 08:00 PM ET' }
+        draftLink: { type: string, nullable: true }
+        score: { type: string, nullable: true, example: '2-0' }
+        t1Wins: { type: integer, example: 2 }
+        t2Wins: { type: integer, example: 0 }
+        winner: { type: string, nullable: true }
+        games:
+          type: array
+          items: { $ref: '#/components/schemas/SeriesGame' }
+        riotMatchIds:
+          type: array
+          items: { type: string }
+        isStreamed: { type: boolean }
+        streamLink: { type: string, nullable: true }
+      additionalProperties: true
+
+    SeriesPage:
+      type: object
+      required: [tournamentId, matches]
+      properties:
+        tournamentId: { type: integer, example: 64 }
+        total: { type: string, example: '32', description: Observed as a string }
+        limit: { type: integer, example: 100 }
+        offset: { type: integer, example: 0 }
+        matches:
+          type: array
+          items: { $ref: '#/components/schemas/Series' }
+      additionalProperties: true
+
+    Standing:
+      type: object
+      properties:
+        team: { type: string }
+        seed: { type: integer }
+        wins: { type: integer }
+        losses: { type: integer }
+        seriesWins: { type: integer }
+        seriesLosses: { type: integer }
+        gamesPlayed: { type: integer }
+        winPct: { type: integer, example: 71 }
+        points: { type: integer }
+        diff: { type: integer }
+      additionalProperties: true
+
+    StandingsPage:
+      type: object
+      required: [tournamentId, standings]
+      properties:
+        tournamentId: { type: integer }
+        table: { type: string }
+        standings:
+          type: array
+          items: { $ref: '#/components/schemas/Standing' }
+      additionalProperties: true
+
+    TeamStats:
+      type: object
+      properties:
+        team: { type: string }
+        games: { type: integer }
+        wins: { type: integer }
+        winPct: { type: integer, example: 69 }
+        avgKills: { type: number }
+        avgDeaths: { type: number }
+        avgAssists: { type: number }
+        avgDragons: { type: number }
+        avgBarons: { type: number }
+        avgDurationMin: { type: number }
+      additionalProperties: true
+
+    TournamentPlayerStats:
+      type: object
+      required: [puuid, team, games, wins, losses]
+      properties:
+        puuid: { type: string }
+        gameName: { type: string }
+        tagLine: { type: string }
+        team: { type: string }
+        games: { type: integer }
+        wins: { type: integer }
+        losses: { type: integer }
+        winPct: { type: integer }
+        avgKills: { type: number }
+        avgDeaths: { type: number }
+        avgAssists: { type: number }
+        kda: { type: number }
+        avgCS: { type: number }
+        avgVision: { type: number }
+        avgGold: { type: number }
+        avgDamage: { type: number }
+        avgDamageTaken: { type: number }
+        avgWardsPlaced: { type: number }
+        avgTurretDamage: { type: number }
+        avgGameDuration: { type: number }
+        csPerMin: { type: number }
+        dmgPerMin: { type: number }
+        killParticipation: { type: integer }
+        firstBloodPct: { type: integer }
+        profileIconId: { type: integer, nullable: true }
+        mainRole: { type: string, nullable: true }
+        roleCounts:
+          type: object
+          additionalProperties: { type: integer }
+      additionalProperties: true
+
+    TournamentStats:
+      type: object
+      required: [tournamentId, stats, playersByTeam]
+      properties:
+        tournamentId: { type: integer }
+        stats:
+          type: array
+          items: { $ref: '#/components/schemas/TeamStats' }
+        playersByTeam:
+          type: object
+          additionalProperties:
+            type: array
+            items: { $ref: '#/components/schemas/TournamentPlayerStats' }
+      additionalProperties: true
+
+    MetaStat:
+      type: object
+      properties:
+        id: { type: string, example: total_games }
+        label: { type: string, example: Games Played }
+        value: { description: Number or string depending on stat }
+        display: { type: string, example: '63' }
+        icon: { type: string, nullable: true }
+        category: { type: string, example: overview }
+      additionalProperties: true
+
+    MetaStats:
+      type: object
+      required: [tournamentId, stats]
+      properties:
+        tournamentId: { type: integer }
+        totalGames: { type: integer }
+        stats:
+          type: array
+          items: { $ref: '#/components/schemas/MetaStat' }
+      additionalProperties: true
+
+    BanStats:
+      type: object
+      required: [tournamentId]
+      properties:
+        tournamentId: { type: integer }
+        totalGamesWithDrafts: { type: integer, example: 0 }
+        banStats:
+          type: array
+          items: { type: object, additionalProperties: true }
+      additionalProperties: true
+
+    ChampionStat:
+      type: object
+      properties:
+        champion: { type: string, example: Shen }
+        games: { type: integer }
+        wins: { type: integer }
+        losses: { type: integer }
+        winPct: { type: integer }
+        kda: { type: number }
+        avgKills: { type: number }
+        avgDeaths: { type: number }
+        avgAssists: { type: number }
+        avgDamage: { type: number }
+        csPerMin: { type: number }
+      additionalProperties: true
+
+    RecentMatch:
+      type: object
+      properties:
+        matchId: { type: string, example: NA1_5675605697 }
+        gameDate: { type: string, format: date-time }
+        champion: { type: string }
+        role: { type: string }
+        win: { type: boolean }
+        hasReplay: { type: boolean }
+        kills: { type: integer }
+        deaths: { type: integer }
+        assists: { type: integer }
+        damage: { type: integer }
+        cs: { type: integer }
+        csPerMin: { type: number }
+        duration: { type: integer }
+        opponent: { type: string, nullable: true }
+      additionalProperties: true
+
+    CurrentTeam:
+      type: object
+      properties:
+        name: { type: string }
+        division: { type: string, example: Atakhan }
+        split: { type: string, example: autumn }
+        current: { type: boolean }
+      additionalProperties: true
+
+    PlayerProfile:
+      type: object
+      required: [player, champions, matches, currentTeams]
+      properties:
+        player: { $ref: '#/components/schemas/TournamentPlayerStats' }
+        champions:
+          type: array
+          items: { $ref: '#/components/schemas/ChampionStat' }
+        matches:
+          type: array
+          items: { $ref: '#/components/schemas/RecentMatch' }
+        roles:
+          type: object
+          additionalProperties: { type: integer }
+        activeRole: { type: string, nullable: true }
+        currentTeams:
+          type: array
+          items: { $ref: '#/components/schemas/CurrentTeam' }
+      additionalProperties: true
+
+    ParsedPlayer:
+      type: object
+      properties:
+        summonerName: { type: string }
+        champion: { type: string }
+        kills: { type: integer }
+        deaths: { type: integer }
+        assists: { type: integer }
+        kda: { type: string }
+        cs: { type: integer }
+        visionScore: { type: integer }
+        role: { type: string }
+        items: { type: array, items: { type: integer } }
+        goldEarned: { type: integer }
+        damageDealt: { type: integer }
+      additionalProperties: true
+
+    ParsedTeam:
+      type: object
+      properties:
+        win: { type: boolean }
+        kills: { type: integer }
+        deaths: { type: integer }
+        assists: { type: integer }
+        towers: { type: integer }
+        dragons: { type: integer }
+        barons: { type: integer }
+        players:
+          type: array
+          items: { $ref: '#/components/schemas/ParsedPlayer' }
+      additionalProperties: true
+
+    ParsedMatch:
+      type: object
+      properties:
+        matchId: { type: string }
+        gameDuration: { type: integer }
+        gameDate: { type: string, format: date-time }
+        patch: { type: string }
+        blueTeam: { $ref: '#/components/schemas/ParsedTeam' }
+        redTeam: { $ref: '#/components/schemas/ParsedTeam' }
+        winner: { type: string, enum: [blue, red] }
+      additionalProperties: true
+
+    MatchDetail:
+      type: object
+      required: [raw, parsed]
+      properties:
+        raw:
+          type: object
+          description: Riot Match-V5 payload (info/metadata).
+          additionalProperties: true
+        parsed: { $ref: '#/components/schemas/ParsedMatch' }
+      additionalProperties: true
+
+    GoldPoint:
+      type: object
+      properties:
+        minute: { type: integer }
+        blueGold: { type: integer }
+        redGold: { type: integer }
+        diff: { type: integer }
+      additionalProperties: true
+
+    GoldTimeline:
+      type: object
+      required: [matchId, points]
+      properties:
+        matchId: { type: string }
+        points:
+          type: array
+          items: { $ref: '#/components/schemas/GoldPoint' }
+      additionalProperties: true
+
+    SeasonTournament:
+      type: object
+      properties:
+        id: { type: integer }
+        year: { type: integer }
+        split: { type: string }
+        division_label: { type: string }
+        division_slug: { type: string }
+        tournament_id: { type: integer }
+        display_name: { type: string }
+        start_date: { type: string, nullable: true }
+        end_date: { type: string, nullable: true }
+        status: { type: string }
+        sort_order: { type: integer }
+        tournament_name: { type: string }
+        challonge_link: { type: string, nullable: true }
+      additionalProperties: true
+
+    SeasonConfig:
+      type: object
+      required: [year, splits]
+      properties:
+        year: { type: integer }
+        splits:
+          type: object
+          description: Split name -> tournaments in that split.
+          additionalProperties:
+            type: array
+            items: { $ref: '#/components/schemas/SeasonTournament' }
+      additionalProperties: true
