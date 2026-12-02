@@ -46,7 +46,7 @@ build; the legal pages are served at the URLs below.
 | Field | Value |
 |---|---|
 | Allowlist for URL Fetching Domains | `https://overlay.budaslounge.com`, `https://ddragon.leagueoflegends.com` |
-| Allowlist for Image Domains | `https://ddragon.leagueoflegends.com` |
+| Allowlist for Image Domains | `https://ddragon.leagueoflegends.com`, `https://overlay.budaslounge.com` |
 | Allowlist for Media Domains | *(none)* |
 
 The extension also requests nothing from other origins; the tournament API, when

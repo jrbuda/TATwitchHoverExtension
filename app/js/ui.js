@@ -40,9 +40,12 @@
   TA.ui = {
     mount: function (stage, state) {
       var slots = TA.HOTSPOTS.slots;
+      var teamZones = TA.HOTSPOTS.teams || [];
+      var teamHots = {};
       var detailCache = {};
       var inflight = {};
       var lastPlayerSig = {};
+      var lastMatchKey = '';
       var statsTimers = {};
       var statsPollCount = {};
       var hideTimer = null;
@@ -71,6 +74,16 @@
         hot.style.height = s.hit.h + 'px';
         hot.setAttribute('data-slot', s.id);
         hots[s.id] = hot;
+      });
+
+      teamZones.forEach(function (t) {
+        var hot = el('div', 'ta-hot ta-team-hot', canvas);
+        hot.style.left = t.hit.x + 'px';
+        hot.style.top = t.hit.y + 'px';
+        hot.style.width = t.hit.w + 'px';
+        hot.style.height = t.hit.h + 'px';
+        hot.setAttribute('data-team', t.team);
+        teamHots[t.team] = hot;
       });
 
       var card = el('div', 'ta-card', canvas);
@@ -189,12 +202,53 @@
         card.style.top = top + 'px';
       }
 
+      function placeTeamCard(side) {
+        card.style.left = (side === 'blue'
+          ? CARD_MARGIN
+          : DESIGN.w - CARD_MARGIN - CARD_WIDTH) + 'px';
+        card.style.top = '78px';
+      }
+
+      function showTeam(side) {
+        cancelHide();
+        card.removeAttribute('data-slot');
+        card.setAttribute('data-team', side);
+        card.classList.add('is-open', 'ta-card--team');
+        card.innerHTML = '<div class="ta-card__msg">Loading team\u2026</div>';
+        placeTeamCard(side);
+        TA.stats.teams().then(function (data) {
+          if (card.getAttribute('data-team') !== side) return;
+          var team = (data.teams || {})[side];
+          if (!team) {
+            card.innerHTML = '<div class="ta-card__msg">No tournament team for this side.</div>';
+            return;
+          }
+          card.innerHTML = TA.cards.renderTeam(team);
+          placeTeamCard(side);
+        }).catch(function () {
+          if (card.getAttribute('data-team') !== side) return;
+          card.innerHTML = '<div class="ta-card__msg">Team stats unavailable.</div>';
+        });
+      }
+
+      function hideTeam(side) {
+        if (card.getAttribute('data-team') !== side) return;
+        if (hideTimer) clearTimeout(hideTimer);
+        hideTimer = setTimeout(function () {
+          card.classList.remove('is-open', 'ta-card--team');
+          card.removeAttribute('data-team');
+          card.removeAttribute('data-slot');
+        }, 600);
+      }
+
       function show(slotId) {
         cancelHide();
         statsPollCount[slotId] = 0;
         var slot = slotById(slotId);
         if (!slot) return;
 
+        card.removeAttribute('data-team');
+        card.classList.remove('ta-card--team');
         card.setAttribute('data-slot', slotId);
         card.classList.add('is-open');
         if (halos[slotId]) halos[slotId].classList.add('is-on');
@@ -277,6 +331,11 @@
         hots[s.id].addEventListener('mouseleave', function () { hide(s.id); });
       });
 
+      teamZones.forEach(function (t) {
+        teamHots[t.team].addEventListener('mouseenter', function () { showTeam(t.team); });
+        teamHots[t.team].addEventListener('mouseleave', function () { hideTeam(t.team); });
+      });
+
       function fit() {
         var W = stage.clientWidth;
         var H = stage.clientHeight;
@@ -297,6 +356,16 @@
         setMatch: function (match, players) {
           state.match = match;
           state.players = players || {};
+          var matchKey = Object.keys(match).sort().map(function (k) {
+            return k + '=' + match[k];
+          }).join('|') + '|' + Object.keys(state.players).sort().map(function (k) {
+            return (state.players[k] || {}).displayName || '';
+          }).join('|');
+          if (matchKey !== lastMatchKey) {
+            lastMatchKey = matchKey;
+            TA.stats._teams = null;
+            TA.stats._teamsInflight = null;
+          }
 
           var openSlot = card.getAttribute('data-slot');
           if (!openSlot) return;

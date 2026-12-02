@@ -155,8 +155,9 @@ ranked (`Season`), which is why the two numbers can differ. There is no Riot
 endpoint that publishes the annual season start; deriving the year boundary
 from `gameCreation` is the reliable substitute.
 
-`GET /stats/match` returns the whole snapshot; `GET /stats/health` shows warm
-state and `seasonsLoading`.
+`GET /stats/match` returns the whole snapshot; `GET /stats/teams` returns the
+resolved blue/red team cards; `GET /stats/icon?team=...` proxies a team logo;
+`GET /stats/health` shows warm state and `seasonsLoading`.
 
 If any player fails to resolve (for example a very recent Riot ID change), the
 service retries those players once, 60 seconds after the first warm. There is

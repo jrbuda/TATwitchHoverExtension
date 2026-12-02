@@ -129,6 +129,10 @@ The card is interactive, with five tabs:
 - **History** — the last 10 games on this champion with KDA, CS, CS/min, KP, **total damage**
   and duration.
 
+The same tournament resolver powers the two **team logo hotspots** at the top gold zones.
+Hovering either shows the team card (logo, seed/record, team stats and starting roster).
+Team logos are proxied through `/stats/icon` so viewers never contact the tournament host.
+
 The rank line's W/L is the League entry (a split), while the season figures are calendar-year
 ranked. There is no design selector; the tabs are the layout.
 

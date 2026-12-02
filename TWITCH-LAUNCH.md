@@ -77,7 +77,7 @@ pre-populated with Twitch's defaults. **Append** to each list; do not replace it
 
 | Box | Append |
 |---|---|
-| Allowlist for Image Domains | `https://ddragon.leagueoflegends.com` |
+| Allowlist for Image Domains | `https://ddragon.leagueoflegends.com`, `https://overlay.budaslounge.com` |
 | Allowlist for Media Domains | *(nothing)* |
 | Allowlist for URL Fetching Domains | `https://overlay.budaslounge.com`, `https://ddragon.leagueoflegends.com` |
 
@@ -103,6 +103,9 @@ Both CommunityDragon origins were checked on 2026-11-30: HTTP 200 and
 `Access-Control-Allow-Origin: *`, so they work for `fetch()` as well as `<img>`. They are
 community-run, not Riot; the UI already degrades to initials if they disappear, so listing
 them commits us to nothing. Add them to **both** image and fetching lists if you add them.
+
+The overlay host is also in the image list because team logos are proxied through
+`/stats/icon`; viewers never load `thearchiveslol.com` directly.
 
 Anything not on the list is not automatically fatal later: the relay is our own server, so new
 data sources can be fetched and re-served **through** `overlay.budaslounge.com` without

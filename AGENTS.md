@@ -176,6 +176,10 @@ game captured and streamed at 1080p lands identically. The variable is the game'
 Scale**, not resolution. A non-default HUD scale (or a non-16:9 crop) moves the panels and
 needs a calibration profile.
 
+The top team-logo zones are part of the same map: left `280..430, y 0..70` and right
+`1503..1655, y 0..70` at 1080p. They are hover targets for the resolved blue/red team card,
+not champion slots. Do not confuse them with `blue-1`/`red-1`, which start at y 135.
+
 ### Slot ordering — the most likely bug
 
 `blue-1..5` and `red-1..5` are **visual**: top to bottom down each side rail. The spectator HUD

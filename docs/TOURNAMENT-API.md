@@ -258,6 +258,30 @@ instead, resolved from the players on each side.
 
 Not needed for the card.
 
+### Team icons
+
+The website serves a standardized 512×512 PNG at:
+
+```text
+https://thearchiveslol.com/icons/<Team_Name_With_Underscores>.png
+```
+
+The slug is the team name with every run of non-alphanumeric characters
+replaced by `_`, e.g. `AEON_Javengers`, `Hjalte_s_Multicultural_Group_Of_Friends`.
+All sampled teams returned 200 with a real PNG.
+
+Do not load these directly in the extension: that would expose the viewer's IP
+to the tournament host and add another image allowlist. Proxy through our
+stats service:
+
+```text
+GET /stats/icon?team=AEON%20Javengers
+```
+
+The proxy caches the bytes for an hour. The extension's Image Domains allowlist
+must include `https://overlay.budaslounge.com` (it already needs that host for
+URL fetching).
+
 ### Match detail
 
 `GET /api/match/{riotMatchId}`

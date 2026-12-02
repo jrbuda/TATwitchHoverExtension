@@ -27,4 +27,8 @@ window.TA.HOTSPOTS = {
     { id: "blue-5", team: "blue", index: 5, portrait: { cx: 73.5, cy: 574.31, d: 26.25 }, hit: { x: 0.0, y: 545.0, w: 93.0, h: 93.0 } },
     { id: "red-5", team: "red", index: 5, portrait: { cx: 1846.5, cy: 574.31, d: 26.25 }, hit: { x: 1827.0, y: 545.0, w: 93.0, h: 93.0 } },
   ],
+  teams: [
+    { id: "blue-team", team: "blue", hit: { x: 280.0, y: 0.0, w: 150.0, h: 70.0 } },
+    { id: "red-team", team: "red", hit: { x: 1503.0, y: 0.0, w: 152.0, h: 70.0 } },
+  ],
 };

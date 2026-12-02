@@ -271,6 +271,28 @@
       }
     }
   ],
+  "teams": [
+    {
+      "id": "blue-team",
+      "team": "blue",
+      "hit": {
+        "x": 0.1458333,
+        "y": 0.0,
+        "w": 0.078125,
+        "h": 0.0648148
+      }
+    },
+    {
+      "id": "red-team",
+      "team": "red",
+      "hit": {
+        "x": 0.7828125,
+        "y": 0.0,
+        "w": 0.0791667,
+        "h": 0.0648148
+      }
+    }
+  ],
   "hitSource": "spectator HUD capture 2026-11-30, 1920x1080, default HUD scale",
   "hitSideAt1080p": 93.0
 }

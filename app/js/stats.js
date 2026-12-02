@@ -25,6 +25,8 @@
   TA.stats = {
     _cache: {},
     _inflight: {},
+    _teams: null,
+    _teamsInflight: null,
 
     /* Synchronous peek, so a card can render immediately on re-hover. */
     cached: function (riotId) {
@@ -66,6 +68,46 @@
 
       this._inflight[riotId] = p;
       return p;
+    },
+
+    /* Team cards are shared by both top hotspots; one fetch per match. */
+    teams: function (force) {
+      if (force) {
+        this._teams = null;
+        this._teamsInflight = null;
+      }
+      if (this._teams) return Promise.resolve(this._teams);
+      if (this._teamsInflight) return this._teamsInflight;
+
+      var self = this;
+      var url = base() + '/teams';
+
+      function attempt(n) {
+        return fetch(url, { cache: 'no-store' }).then(function (r) {
+          if (r.status === 202 && n < 8) {
+            return new Promise(function (resolve) { setTimeout(resolve, 1200); })
+              .then(function () { return attempt(n + 1); });
+          }
+          if (!r.ok) throw new Error('teams HTTP ' + r.status);
+          return r.json();
+        });
+      }
+
+      var p = attempt(0).then(function (data) {
+        delete self._teamsInflight;
+        self._teams = data;
+        return data;
+      }).catch(function (err) {
+        delete self._teamsInflight;
+        throw err;
+      });
+
+      this._teamsInflight = p;
+      return p;
+    },
+
+    iconUrl: function (team) {
+      return base() + '/icon?team=' + encodeURIComponent(team);
     }
   };
 })();

@@ -57,6 +57,16 @@ def main():
             f'hit: {{ x: {hx}, y: {hy}, w: {hw}, h: {hh} }} }},'
         )
 
+    lines += ["  ],", "  teams: ["]
+    for t in doc.get("teams", []):
+        hx = round(t["hit"]["x"] * DESIGN_W, 2)
+        hy = round(t["hit"]["y"] * DESIGN_H, 2)
+        hw = round(t["hit"]["w"] * DESIGN_W, 2)
+        hh = round(t["hit"]["h"] * DESIGN_H, 2)
+        lines.append(
+            f'    {{ id: "{t["id"]}", team: "{t["team"]}", '
+            f'hit: {{ x: {hx}, y: {hy}, w: {hw}, h: {hh} }} }},'
+        )
     lines += ["  ],", "};", ""]
 
     os.makedirs(os.path.dirname(DST), exist_ok=True)
@@ -64,7 +74,8 @@ def main():
         fh.write("\n".join(lines))
 
     n = len(doc["slots"])
-    print(f"wrote {DST}  ({n} slots, {DESIGN_W}x{DESIGN_H} design space)")
+    print(f"wrote {DST}  ({n} slots, {len(doc.get('teams', []))} team zones, "
+          f"{DESIGN_W}x{DESIGN_H} design space)")
 
 
 if __name__ == "__main__":

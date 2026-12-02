@@ -899,10 +899,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(202, {"status": "loading", "riotId": riot_id})
             return self._send(404, {"error": "no match"})
 
+        if path == "/stats/teams":
+            with LOCK:
+                roster = list(STORE["roster"] or [])
+                players = dict(STORE["players"])
+                warming = STORE["warming"]
+            if not roster or not players:
+                return self._send(202, {"status": "loading", "teams": {}})
+            try:
+                teams = tournament.team_payloads(roster, players)
+            except Exception:  # noqa: BLE001
+                teams = {}
+            if not teams and warming:
+                return self._send(202, {"status": "loading", "teams": {}})
+            return self._send(200, {"ok": True, "teams": teams})
+
+        if path == "/stats/icon":
+            team = (query.get("team") or [""])[0]
+            data = tournament.icon(team) if team else None
+            if not data:
+                return self._send(404, {"error": "icon not found"})
+            body, ctype = data
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=3600")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+            return
+
         return self._send(404, {"error": "not found"})
 
     def log_message(self, fmt: str, *args) -> None:
-        if "/stats/player" in (fmt % args) or "/stats/health" in (fmt % args):
+        if any(p in (fmt % args) for p in ("/stats/player", "/stats/health",
+                                           "/stats/teams", "/stats/icon")):
             return
         sys.stderr.write("  %s\n" % (fmt % args))
 

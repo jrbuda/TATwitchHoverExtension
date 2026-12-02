@@ -356,9 +356,15 @@
     if (standing.points !== undefined) teamLine.push(standing.points + ' pts');
     return '' +
       '<div class="ta-team">' +
-        '<div class="ta-team__name">' + esc(t.team) + '</div>' +
-        '<div class="ta-team__meta">' + esc(t.name) +
-          (t.role ? ' \u00b7 ' + esc(roleLabel(t.role)) : '') + '</div>' +
+        '<div class="ta-team__head">' +
+          '<img class="ta-team__logo" alt="" src="' +
+            esc(TA.stats.iconUrl(t.team)) + '">' +
+          '<div>' +
+            '<div class="ta-team__name">' + esc(t.team) + '</div>' +
+            '<div class="ta-team__meta">' + esc(t.name) +
+              (t.role ? ' \u00b7 ' + esc(roleLabel(t.role)) : '') + '</div>' +
+          '</div>' +
+        '</div>' +
       '</div>' +
       '<div class="ta-season">' +
         '<div class="ta-season__record">' + (t.wins || 0) + 'W ' + (t.losses || 0) + 'L</div>' +
@@ -377,6 +383,53 @@
         : '') +
       '<div class="ta-meta"><span>' + esc(t.name) + '</span>' +
         '<span>Tournament \u00b7 ' + (t.games || 0) + ' games</span></div>';
+  }
+
+  function renderTeam(team) {
+    var t = team || {};
+    var s = t.stats || {};
+    var st = t.standing || {};
+    var info = t.tournament || {};
+    var record = [s.wins, s.losses].every(function (n) {
+      return typeof n === 'number';
+    }) ? s.wins + 'W ' + s.losses + 'L' : '';
+    var meta = [info.name, st.seed ? 'Seed ' + st.seed : '']
+      .filter(Boolean).join(' \u00b7 ');
+    var roster = (t.roster || []).map(function (p) {
+      return '<div class="ta-roster__row">' +
+        '<span class="ta-roster__name">' + esc(p.gameName) +
+          (p.tagLine ? ' #' + esc(p.tagLine) : '') + '</span>' +
+        '<span class="ta-roster__role">' + esc(roleLabel(p.role)) + '</span>' +
+      '</div>';
+    }).join('');
+    return '<div class="ta-teamcard">' +
+      '<div class="ta-team__head">' +
+        '<img class="ta-team__logo ta-team__logo--lg" alt="" src="' +
+          esc(TA.stats.iconUrl(t.team)) + '">' +
+        '<div>' +
+          '<div class="ta-team__name">' + esc(t.team) + '</div>' +
+          '<div class="ta-team__meta">' + esc(meta) + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="ta-season">' +
+        '<div class="ta-season__record">' + esc(record) + '</div>' +
+        '<div class="ta-season__sub">' + Math.round(s.winPct || 0) + '% \u00b7 ' +
+          (s.games || 0) + ' games</div>' +
+      '</div>' +
+      '<div class="ta-grid">' +
+        '<div class="ta-cell"><b>' + dec(s.avgKills, 1) + '</b><span>KILLS</span></div>' +
+        '<div class="ta-cell"><b>' + dec(s.avgDeaths, 1) + '</b><span>DEATHS</span></div>' +
+        '<div class="ta-cell"><b>' + dec(s.avgAssists, 1) + '</b><span>ASSISTS</span></div>' +
+        '<div class="ta-cell"><b>' + dec(s.avgDragons, 1) + '</b><span>DRAGONS</span></div>' +
+      '</div>' +
+      '<div class="ta-team__standing">' +
+        (st.wins !== undefined
+          ? 'Standing ' + st.wins + 'W ' + st.losses + 'L \u00b7 ' +
+            (st.points || 0) + ' pts \u00b7 diff ' + (st.diff || 0)
+          : '') +
+      '</div>' +
+      (roster ? '<div class="ta-roster">' + roster + '</div>' : '') +
+    '</div>';
   }
 
   /* --------------------------------------------------------------- designs --- */
@@ -483,6 +536,8 @@
   }
 
   TA.cards = {
+    renderTeam: renderTeam,
+
     render: function (view, ctx) {
       ctx = {
         champ: ctx.champ,

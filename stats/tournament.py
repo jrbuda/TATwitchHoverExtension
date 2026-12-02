@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import time
+import re
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +31,8 @@ _CACHE: dict = {
     "memberships": {},
     "season_at": 0.0,
     "season": {},
+    "team_rosters": {},
+    "icons": {},
     "snapshots": {},
 }
 
@@ -85,6 +88,7 @@ def _memberships() -> dict:
         return _CACHE["memberships"]
     tournaments = _tournaments()
     result: dict[str, list] = {}
+    _CACHE["team_rosters"] = {}
 
     def fetch_one(t: dict):
         tid = int(t["tournament_id"])
@@ -100,6 +104,15 @@ def _memberships() -> dict:
     for tid, data in rosters:
         for team, players in (data.get("rosters") or {}).items():
             roles = (data.get("roles") or {}).get(team) or {}
+            _CACHE["team_rosters"][(tid, team)] = [
+                {
+                    "puuid": p.get("puuid"),
+                    "gameName": p.get("gameName"),
+                    "tagLine": p.get("tagLine"),
+                    "role": roles.get(p.get("puuid")),
+                }
+                for p in (players or [])
+            ]
             for player in players or []:
                 puuid = player.get("puuid")
                 if not puuid:
@@ -194,6 +207,77 @@ def _tournament_info(tid: int) -> dict:
         "split": meta.get("split"),
         "division": meta.get("division"),
     }
+
+
+def _slug(team: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "_", team).strip("_")
+
+
+def icon(team: str) -> tuple[bytes, str] | None:
+    """Proxy a team icon through the stats host.
+
+    Viewers should never hit the tournament website directly; this keeps the
+    extension's image requests on our origin and the privacy notice honest.
+    """
+    slug = _slug(team)
+    if not slug:
+        return None
+    cached = _CACHE["icons"].get(slug)
+    if cached and time.time() - cached["at"] < 3600:
+        return cached["bytes"], cached["type"]
+    url = f"{BASE}/icons/{slug}.png"
+    req = urllib.request.Request(url, headers={"User-Agent": "TA-overlay/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            body = resp.read()
+            ctype = resp.headers.get("Content-Type") or "image/png"
+    except Exception:  # noqa: BLE001
+        return None
+    if not body or not body.startswith(b"\x89PNG"):
+        return None
+    _CACHE["icons"][slug] = {"at": time.time(), "bytes": body, "type": ctype}
+    return body, ctype
+
+
+def team_payloads(roster: list, existing: dict) -> dict:
+    """Return blue/red team cards for the current roster."""
+    if not roster or not existing:
+        return {}
+    try:
+        memberships = _memberships()
+    except Exception:  # noqa: BLE001
+        return {}
+
+    by_side: dict[str, list[str]] = {"blue": [], "red": []}
+    for player in roster:
+        slot = str(player.get("slot") or "")
+        side = slot.split("-", 1)[0]
+        if side not in by_side:
+            continue
+        entry = existing.get(player.get("displayName"))
+        puuid = (entry or {}).get("puuid")
+        if puuid:
+            by_side[side].append(puuid)
+
+    out: dict = {}
+    for side, puuids in by_side.items():
+        pair = _resolve_side(puuids, memberships)
+        if not pair:
+            continue
+        tid, team = pair
+        snap = _snapshot(tid)
+        roster_rows = _CACHE["team_rosters"].get((tid, team), [])
+        starters = [p for p in roster_rows if p.get("role")]
+        out[side] = {
+            "team": team,
+            "tournament": _tournament_info(tid),
+            "stats": _team_row(snap, team),
+            "standing": _standing_row(snap, team),
+            "roster": starters or roster_rows,
+            "logo": f"/stats/icon?team={urllib.parse.quote(team)}",
+            "players": len(puuids),
+        }
+    return out
 
 
 def attach(existing: dict, roster: list) -> None:
