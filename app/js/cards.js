@@ -382,7 +382,8 @@
         ? '<div class="ta-team__standing">' + esc(teamLine.join(' \u00b7 ')) + '</div>'
         : '') +
       '<div class="ta-meta"><span>' + esc(t.name) + '</span>' +
-        '<span>Tournament \u00b7 ' + (t.games || 0) + ' games</span></div>';
+        '<span>' + (t.start ? 'Since ' + esc(t.start) + ' \u00b7 ' : '') +
+          (t.games || 0) + ' games</span></div>';
   }
 
   function renderTeam(team) {

@@ -338,6 +338,33 @@ One point per minute. Good for a later tournament match view.
 
 2025 returns `{"year": 2025, "splits": {}}`; only use years with data.
 
+### Split start
+
+There is no usable `start_date`/`end_date` in the season config: they are null
+for the active autumn split. Derive the start from the **earliest played
+`gameDate`** across the tournament's `/matches` feed, ignoring series that only
+have a `scheduledTime`:
+
+```text
+tournament 64 first played game: 2026-10-17T00:16:14.577Z
+tournament 64 last played game:  2026-12-01T02:45:11.929Z
+```
+
+That is about 6.5 weeks, and it includes last night's game. Six December 5
+series are still scheduled/unplayed, so no split end can be inferred yet.
+
+Playoffs:
+
+- If playoffs stay under tournament 64, nothing special is needed; the start
+  remains the first regular-season game and `/stats` is tournament-scoped.
+- If the website creates a separate playoff tournament, group rows in
+  `seasons/config` by `(year, split, division_label)` and take the earliest
+  played game across every `tournament_id` in that group. `stats/tournament.py`
+  does this in `split_start()`.
+- If the website does not add the playoff tournament to the same season group,
+  the fallback is the current tournament's first game; ask the dev to keep the
+  season/config grouping accurate.
+
 ## Routes that do not exist
 
 These were tried and returned 404 (do not build on them):

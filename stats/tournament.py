@@ -33,6 +33,7 @@ _CACHE: dict = {
     "season": {},
     "team_rosters": {},
     "icons": {},
+    "matches": {},
     "snapshots": {},
 }
 
@@ -206,7 +207,49 @@ def _tournament_info(tid: int) -> dict:
         "name": name or f"Tournament {tid}",
         "split": meta.get("split"),
         "division": meta.get("division"),
+        "start": split_start(tid),
     }
+
+
+def _tournament_start(tid: int) -> str | None:
+    """Earliest *played* game in a tournament; scheduled-only dates are ignored."""
+    now = time.time()
+    cached = _CACHE["matches"].get(tid)
+    if cached and now - cached["at"] < TTL:
+        return cached["start"]
+    try:
+        data = _fetch(f"/api/tournament/{tid}/matches")
+    except Exception:  # noqa: BLE001
+        return None
+    dates = []
+    for series in data.get("matches") or []:
+        for game in series.get("games") or []:
+            played = game.get("gameDate")
+            if played:
+                dates.append(played)
+    start = min(dates)[:10] if dates else None
+    _CACHE["matches"][tid] = {"at": now, "start": start}
+    return start
+
+
+def split_start(tid: int) -> str | None:
+    """Earliest game across every tournament in the same season split.
+
+    If playoffs remain tournament 64 this is a no-op group of one. If the
+    website creates a separate playoff tournament row in seasons/config, the
+    grouping picks it up automatically.
+    """
+    meta = _season_map().get(tid) or {}
+    key = (meta.get("split"), meta.get("division"))
+    if not key[0] or not key[1]:
+        return _tournament_start(tid)
+    ids = [
+        other for other, row in _season_map().items()
+        if (row.get("split"), row.get("division")) == key
+    ]
+    starts = [_tournament_start(other) for other in ids]
+    starts = [s for s in starts if s]
+    return min(starts) if starts else _tournament_start(tid)
 
 
 def _slug(team: str) -> str:

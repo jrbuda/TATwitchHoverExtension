@@ -87,6 +87,7 @@ The payload addition:
 "tournament": {
   "id": 64, "name": "Autumn Split 2026 — Atakhan",
   "split": "autumn", "division": "Atakhan",
+  "start": "2026-10-17",
   "team": "UAESA Amber", "role": "JUNGLE",
   "games": 13, "wins": 7, "losses": 6, "winPct": 54,
   "kda": 3.18, "csPerMin": 7.1, "killParticipation": 42,
