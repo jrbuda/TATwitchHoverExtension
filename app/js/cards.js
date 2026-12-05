@@ -412,6 +412,95 @@
           (t.games || 0) + ' games</span></div>';
   }
 
+  function goldChart(points) {
+    if (!points || !points.length) return '';
+    var maxMin = 1;
+    var maxAbs = 1;
+    points.forEach(function (p) {
+      maxMin = Math.max(maxMin, p.minute || 0);
+      maxAbs = Math.max(maxAbs, Math.abs(p.diff || 0));
+    });
+    var coords = points.map(function (p) {
+      return [
+        6 + (p.minute / maxMin) * 488,
+        40 - ((p.diff || 0) / maxAbs) * 30
+      ];
+    });
+    var line = coords.map(function (c, i) {
+      return (i ? 'L' : 'M') + c[0].toFixed(1) + ' ' + c[1].toFixed(1);
+    }).join(' ');
+    var area = line + ' L' + coords[coords.length - 1][0].toFixed(1) + ' 40 ' +
+      'L' + coords[0][0].toFixed(1) + ' 40 Z';
+    return '<div class="ta-gold">' +
+      '<div class="ta-gold__head">Gold difference <span>blue advantage</span></div>' +
+      '<svg viewBox="0 0 500 80" role="img">' +
+        '<line x1="6" y1="40" x2="494" y2="40" stroke="#3a3428" stroke-width="1"/>' +
+        '<path d="' + area + '" fill="rgba(100,170,230,.16)"/>' +
+        '<path d="' + line + '" fill="none" stroke="#6aaee0" stroke-width="2"/>' +
+      '</svg>' +
+    '</div>';
+  }
+
+  function matchTeamHtml(team, cls) {
+    var players = (team.players || []).map(function (p) {
+      return '<div class="ta-match__row">' +
+        '<span class="ta-match__name">' + esc(p.name) + '</span>' +
+        '<span>' + p.kills + '/' + p.deaths + '/' + p.assists + '</span>' +
+        '<span>' + p.cs + '</span>' +
+        '<span>' + compactNumber(p.damage) + '</span>' +
+        '<span>' + p.kp + '%</span>' +
+      '</div>';
+    }).join('');
+    return '<div class="ta-match__team ' + cls + '">' +
+      '<div class="ta-match__head">' +
+        '<span>' + esc(team.name) + '</span>' +
+        '<span>' + (team.win ? 'WIN' : 'LOSS') + ' \u00b7 ' +
+          team.kills + '/' + team.deaths + '/' + team.assists + '</span>' +
+      '</div>' +
+      '<div class="ta-match__obj">' + team.towers + ' towers \u00b7 ' +
+        team.dragons + ' dragons \u00b7 ' + team.barons + ' barons \u00b7 ' +
+        compactNumber(team.gold) + ' gold</div>' +
+      '<div class="ta-match__cols"><span>PLAYER</span><span>K/D/A</span>' +
+        '<span>CS</span><span>DMG</span><span>KP</span></div>' +
+      players +
+    '</div>';
+  }
+
+  function h2hBody(h2h, opponent, loading) {
+    var vs = opponent ? 'vs ' + opponent.team : 'Head to head';
+    if (loading) {
+      return '<div class="ta-h2h__vs">' + esc(vs) + '</div>' +
+        '<div class="ta-card__msg">Loading match history\u2026</div>';
+    }
+    var series = (h2h && h2h.series) || [];
+    if (!series.length) {
+      return '<div class="ta-h2h__vs">' + esc(vs) + '</div>' +
+        '<div class="ta-card__msg">No previous matches between these teams.</div>';
+    }
+    var latest = h2h.latest;
+    var body = '<div class="ta-h2h__vs">' + esc(vs) + '</div>';
+    if (latest && latest.blue && latest.red) {
+      body += '<div class="ta-h2h__latest">Latest \u00b7 ' +
+        esc(String(latest.date || '').slice(0, 10)) + ' \u00b7 ' +
+        esc(latest.winner ? latest.winner + ' won' : (latest.seriesScore || '')) +
+        '</div>' +
+        matchTeamHtml(latest.blue, 'is-blue') +
+        matchTeamHtml(latest.red, 'is-red') +
+        goldChart(latest.gold);
+    }
+    body += '<div class="ta-h2h">' + series.map(function (g) {
+      var date = String(g.date || '').slice(0, 10);
+      var score = g.score || ((g.t1Wins || 0) + '-' + (g.t2Wins || 0));
+      return '<div class="ta-h2h__row">' +
+        '<span class="ta-h2h__date">' + esc(date) + '</span>' +
+        '<span class="ta-h2h__score">' + esc(score) + '</span>' +
+        '<span class="ta-h2h__tour">' + esc(g.tournamentName || '') +
+          (g.winner ? ' \u00b7 ' + esc(g.winner) : '') + '</span>' +
+      '</div>';
+    }).join('') + '</div>';
+    return body;
+  }
+
   function renderTeam(team, view, h2h, opponent, loading) {
     var t = team || {};
     var s = t.stats || {};
@@ -447,20 +536,7 @@
     '</div>';
     var body;
     if (view === 'matches') {
-      var series = (h2h && h2h.series) || [];
-      body = loading
-        ? '<div class="ta-card__msg">Loading match history\u2026</div>'
-        : (!series.length
-          ? '<div class="ta-card__msg">No previous matches between these teams.</div>'
-          : '<div class="ta-h2h">' + series.map(function (g) {
-              var date = String(g.date || '').slice(0, 10);
-              var score = g.score || ((g.t1Wins || 0) + '-' + (g.t2Wins || 0));
-              return '<div class="ta-h2h__row">' +
-                '<span class="ta-h2h__date">' + esc(date) + '</span>' +
-                '<span class="ta-h2h__score">' + esc(score) + '</span>' +
-                '<span class="ta-h2h__tour">' + esc(g.tournamentName || '') + '</span>' +
-              '</div>';
-            }).join('') + '</div>');
+      body = h2hBody(h2h, opponent, loading);
     } else {
       body = '<div class="ta-season">' +
           '<div class="ta-season__record">' + esc(record) + '</div>' +
@@ -472,11 +548,6 @@
           '<div class="ta-cell"><b>' + dec(s.avgDeaths, 1) + '</b><span>DEATHS</span></div>' +
           '<div class="ta-cell"><b>' + dec(s.avgAssists, 1) + '</b><span>ASSISTS</span></div>' +
           '<div class="ta-cell"><b>' + dec(s.avgDragons, 1) + '</b><span>DRAGONS</span></div>' +
-        '</div>' +
-        '<div class="ta-team__standing">' +
-          (st.wins !== undefined
-            ? 'Standing ' + st.wins + 'W ' + st.losses + 'L \u00b7 diff ' + (st.diff || 0)
-            : '') +
         '</div>' +
         (roster ? '<div class="ta-roster">' + roster + '</div>' : '');
     }

@@ -351,9 +351,96 @@ def h2h(team1: str, team2: str) -> dict:
             for item in group
         ]
     all_series.sort(key=lambda s: str(s.get("date") or ""), reverse=True)
-    result = {"team1": team1, "team2": team2, "series": all_series}
+    latest = None
+    if all_series:
+        latest = _latest_match(all_series[0])
+    result = {"team1": team1, "team2": team2, "series": all_series,
+              "latest": latest}
     _CACHE["h2h"][key] = {"at": time.time(), "data": result}
     return result
+
+
+def _latest_match(series: dict) -> dict | None:
+    games = [g for g in series.get("games") or [] if g.get("matchId")]
+    if not games:
+        return None
+    game = max(games, key=lambda g: str(g.get("gameDate") or ""))
+    try:
+        detail = _fetch(f"/api/match/{game['matchId']}")
+        gold = _fetch(f"/api/match/{game['matchId']}/gold-timeline")
+    except Exception:  # noqa: BLE001
+        return None
+    parsed = detail.get("parsed") or {}
+    blue_name = _team_name_for_players(
+        (parsed.get("blueTeam") or {}).get("players") or [],
+        series.get("tournamentId"),
+        series.get("team1"), series.get("team2"),
+    ) or game.get("blueSideTeam") or series.get("team1")
+    red_name = (series.get("team2")
+                if blue_name == series.get("team1") else series.get("team1"))
+    teams = {}
+    for key, name in (("blueTeam", blue_name), ("redTeam", red_name)):
+        team = parsed.get(key) or {}
+        players = []
+        for p in team.get("players") or []:
+            kills = p.get("kills") or 0
+            assists = p.get("assists") or 0
+            team_kills = team.get("kills") or 0
+            players.append({
+                "name": p.get("summonerName"),
+                "champion": p.get("champion"),
+                "kills": kills,
+                "deaths": p.get("deaths") or 0,
+                "assists": assists,
+                "cs": p.get("cs") or 0,
+                "damage": p.get("damageDealt") or 0,
+                "kp": round(100 * (kills + assists) / team_kills) if team_kills else 0,
+            })
+        teams[key] = {
+            "name": name,
+            "win": bool(team.get("win")),
+            "kills": team.get("kills") or 0,
+            "deaths": team.get("deaths") or 0,
+            "assists": team.get("assists") or 0,
+            "towers": team.get("towers") or 0,
+            "dragons": team.get("dragons") or 0,
+            "barons": team.get("barons") or 0,
+            "gold": sum((p.get("goldEarned") or 0) for p in team.get("players") or []),
+            "players": players,
+        }
+    return {
+        "matchId": game["matchId"],
+        "date": game.get("gameDate"),
+        "seriesScore": series.get("score"),
+        "winner": series.get("winner"),
+        "blue": teams.get("blueTeam"),
+        "red": teams.get("redTeam"),
+        "gold": (gold.get("points") or []),
+    }
+
+
+def _team_name_for_players(players: list, tid, team1, team2) -> str | None:
+    """The website's blueSideTeam field has been wrong; use roster names."""
+    if not tid or not team1 or not team2:
+        return None
+    if not _CACHE["team_rosters"]:
+        _memberships()
+    rosters = _CACHE["team_rosters"]
+    counts = {team1: 0, team2: 0}
+    for p in players:
+        name = str(p.get("summonerName") or "").strip().lower()
+        if not name:
+            continue
+        for team in (team1, team2):
+            for row in rosters.get((tid, team), []):
+                if str(row.get("gameName") or "").strip().lower() == name:
+                    counts[team] += 1
+                    break
+    best = max(counts.values())
+    if best == 0:
+        return None
+    winners = [team for team, count in counts.items() if count == best]
+    return winners[0] if len(winners) == 1 else None
 
 
 def _profile(puuid: str) -> dict:
