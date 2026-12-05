@@ -852,6 +852,8 @@ html, body {
   text-transform: uppercase;
 }
 
+.ta-match__cols span:not(:first-child) { text-align: right; }
+
 .ta-match__row {
   padding: 3px 0;
   color: #aab0b8;

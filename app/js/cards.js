@@ -420,23 +420,36 @@
       maxMin = Math.max(maxMin, p.minute || 0);
       maxAbs = Math.max(maxAbs, Math.abs(p.diff || 0));
     });
-    var coords = points.map(function (p) {
-      return [
-        6 + (p.minute / maxMin) * 488,
-        40 - ((p.diff || 0) / maxAbs) * 30
-      ];
-    });
-    var line = coords.map(function (c, i) {
-      return (i ? 'L' : 'M') + c[0].toFixed(1) + ' ' + c[1].toFixed(1);
-    }).join(' ');
-    var area = line + ' L' + coords[coords.length - 1][0].toFixed(1) + ' 40 ' +
-      'L' + coords[0][0].toFixed(1) + ' 40 Z';
+    function coords(valueFn) {
+      return points.map(function (p) {
+        return [
+          6 + (p.minute / maxMin) * 488,
+          40 - (valueFn(p.diff || 0) / maxAbs) * 30
+        ];
+      });
+    }
+    function path(c) {
+      return c.map(function (p, i) {
+        return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1);
+      }).join(' ');
+    }
+    function area(c) {
+      return path(c) + ' L' + c[c.length - 1][0].toFixed(1) + ' 40 ' +
+        'L' + c[0][0].toFixed(1) + ' 40 Z';
+    }
+    var pos = coords(function (d) { return Math.max(0, d); });
+    var neg = coords(function (d) { return Math.min(0, d); });
+    var line = coords(function (d) { return d; });
+    var linePath = path(line);
     return '<div class="ta-gold">' +
       '<div class="ta-gold__head">Gold difference <span>blue advantage</span></div>' +
       '<svg viewBox="0 0 500 80" role="img">' +
+        '<path d="' + area(neg) + '" fill="rgba(213,107,120,.16)"/>' +
+        '<path d="' + path(neg) + '" fill="none" stroke="#d56b78" stroke-width="2"/>' +
+        '<path d="' + area(pos) + '" fill="rgba(100,170,230,.18)"/>' +
+        '<path d="' + path(pos) + '" fill="none" stroke="#6aaee0" stroke-width="2"/>' +
         '<line x1="6" y1="40" x2="494" y2="40" stroke="#3a3428" stroke-width="1"/>' +
-        '<path d="' + area + '" fill="rgba(100,170,230,.16)"/>' +
-        '<path d="' + line + '" fill="none" stroke="#6aaee0" stroke-width="2"/>' +
+        '<path d="' + linePath + '" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="1"/>' +
       '</svg>' +
     '</div>';
   }
