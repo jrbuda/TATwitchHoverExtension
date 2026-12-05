@@ -118,13 +118,14 @@ def _memberships() -> dict:
                 for p in (players or [])
             ]
             for player in players or []:
-                puuid = player.get("puuid")
-                if not puuid:
+                rid = _rid_key(player.get("gameName"), player.get("tagLine"))
+                if not rid:
                     continue
-                result.setdefault(puuid, []).append({
+                result.setdefault(rid, []).append({
                     "tid": tid,
                     "team": team,
-                    "role": roles.get(puuid),
+                    "role": roles.get(player.get("puuid")),
+                    "puuid": player.get("puuid"),
                 })
     _CACHE["memberships"] = result
     _CACHE["rosters_at"] = now
@@ -153,10 +154,20 @@ def _snapshot(tid: int) -> dict:
     return snap
 
 
-def _resolve_side(puuids: list, memberships: dict) -> tuple[int, str] | None:
+def _rid_key(game_name, tag_line) -> str:
+    if not game_name or not tag_line:
+        return ""
+    return f"{game_name}#{tag_line}".strip().lower()
+
+
+def _player_rid(player: dict) -> str:
+    return str(player.get("displayName") or "").strip().lower()
+
+
+def _resolve_side(rids: list, memberships: dict) -> tuple[int, str] | None:
     counts: dict[tuple[int, str], int] = {}
-    for puuid in puuids:
-        for item in memberships.get(puuid, []):
+    for rid in rids:
+        for item in memberships.get(rid, []):
             key = (item["tid"], item["team"])
             counts[key] = counts.get(key, 0) + 1
     if not counts:
@@ -183,10 +194,10 @@ def _standing_row(snapshot: dict, team: str) -> dict:
     return {}
 
 
-def _player_row(snapshot: dict, team: str, puuid: str) -> dict:
+def _player_row(snapshot: dict, team: str, rid: str) -> dict:
     players = (snapshot.get("stats") or {}).get("playersByTeam") or {}
     for row in players.get(team) or []:
-        if row.get("puuid") == puuid:
+        if _rid_key(row.get("gameName"), row.get("tagLine")) == rid:
             return row
     return {}
 
@@ -314,14 +325,13 @@ def team_payloads(roster: list, existing: dict) -> dict:
         side = slot.split("-", 1)[0]
         if side not in by_side:
             continue
-        entry = existing.get(player.get("displayName"))
-        puuid = (entry or {}).get("puuid")
-        if puuid:
-            by_side[side].append(puuid)
+        rid = _player_rid(player)
+        if rid and existing.get(player.get("displayName")):
+            by_side[side].append(rid)
 
     out: dict = {}
-    for side, puuids in by_side.items():
-        pair = _resolve_side(puuids, memberships)
+    for side, rids in by_side.items():
+        pair = _resolve_side(rids, memberships)
         if not pair:
             continue
         tid, team = pair
@@ -335,7 +345,7 @@ def team_payloads(roster: list, existing: dict) -> dict:
             "standing": _standing_row(snap, team),
             "roster": starters or roster_rows,
             "logo": f"/stats/icon?team={urllib.parse.quote(team)}",
-            "players": len(puuids),
+            "players": len(rids),
         }
     return out
 
@@ -360,16 +370,15 @@ def attach(existing: dict, roster: list) -> None:
         side = slot.split("-", 1)[0]
         if side not in by_slot_side:
             continue
-        entry = existing.get(player.get("displayName"))
-        puuid = (entry or {}).get("puuid")
-        if puuid:
-            by_slot_side[side].append(puuid)
+        rid = _player_rid(player)
+        if rid and existing.get(player.get("displayName")):
+            by_slot_side[side].append(rid)
 
     resolved: dict[int, tuple[int, str]] = {}
-    for side, puuids in by_slot_side.items():
-        if not puuids:
+    for side, rids in by_slot_side.items():
+        if not rids:
             continue
-        pair = _resolve_side(puuids, memberships)
+        pair = _resolve_side(rids, memberships)
         if pair:
             resolved[side] = pair
 
@@ -384,17 +393,17 @@ def attach(existing: dict, roster: list) -> None:
         for player in roster:
             if not str(player.get("slot") or "").startswith(side + "-"):
                 continue
+            rid = _player_rid(player)
             entry = existing.get(player.get("displayName"))
-            puuid = (entry or {}).get("puuid")
-            if not puuid:
+            if not rid or not entry:
                 continue
-            row = _player_row(snap, team, puuid)
+            row = _player_row(snap, team, rid)
             if not row:
                 continue
             entry["tournament"] = {
                 **info,
                 "team": team,
-                "role": row.get("mainRole") or (memberships.get(puuid) or [{}])[0].get("role"),
+                "role": row.get("mainRole") or (memberships.get(rid) or [{}])[0].get("role"),
                 "games": row.get("games") or 0,
                 "wins": row.get("wins") or 0,
                 "losses": row.get("losses") or 0,
