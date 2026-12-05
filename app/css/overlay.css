@@ -725,6 +725,7 @@ html, body {
 
 .ta-card--team {
   pointer-events: auto;
+  width: 600px;
 }
 
 .ta-team-tabs {
@@ -774,6 +775,37 @@ html, body {
   text-transform: uppercase;
 }
 
+.ta-h2h__nav {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  color: #7d7a70;
+  font-size: 9px;
+  letter-spacing: .3px;
+  text-transform: uppercase;
+}
+
+.ta-h2h__nav span { flex: 1; text-align: center; }
+
+.ta-h2h__nav button {
+  appearance: none;
+  border: 1px solid rgba(200, 170, 110, .25);
+  background: transparent;
+  color: #c8aa6e;
+  width: 20px;
+  height: 18px;
+  line-height: 14px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.ta-h2h__nav button:disabled {
+  color: #4b473f;
+  border-color: rgba(200, 170, 110, .10);
+  cursor: default;
+}
+
 .ta-match__team {
   margin-top: 7px;
   border-left: 3px solid #6aaee0;
@@ -789,7 +821,7 @@ html, body {
   justify-content: space-between;
   gap: 8px;
   color: #f0e6d2;
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 
 .ta-match__head span:last-child {
@@ -801,29 +833,29 @@ html, body {
 .ta-match__obj {
   margin-top: 2px;
   color: #8f9bb0;
-  font-size: 8.5px;
+  font-size: 9.5px;
 }
 
 .ta-match__cols,
 .ta-match__row {
   display: grid;
-  grid-template-columns: 1fr 58px 34px 44px 30px;
-  gap: 5px;
+  grid-template-columns: 1fr 62px 36px 48px 34px;
+  gap: 6px;
   align-items: baseline;
 }
 
 .ta-match__cols {
   margin-top: 4px;
   color: #5f5b52;
-  font-size: 7px;
+  font-size: 8px;
   letter-spacing: .4px;
   text-transform: uppercase;
 }
 
 .ta-match__row {
-  padding: 2px 0;
+  padding: 3px 0;
   color: #aab0b8;
-  font-size: 9px;
+  font-size: 10.5px;
   border-top: 1px solid rgba(200, 170, 110, .08);
 }
 
@@ -859,7 +891,7 @@ html, body {
 .ta-gold svg {
   display: block;
   width: 100%;
-  height: 62px;
+  height: 72px;
   margin-top: 2px;
 }
 

@@ -354,8 +354,25 @@ def h2h(team1: str, team2: str) -> dict:
     latest = None
     if all_series:
         latest = _latest_match(all_series[0])
+    games = []
+    for s in all_series:
+        for g in s.get("games") or []:
+            games.append({
+                "matchId": g.get("matchId"),
+                "date": g.get("gameDate"),
+                "duration": g.get("duration"),
+                "t1Won": g.get("t1Won"),
+                "seriesId": s.get("id"),
+                "seriesScore": s.get("score"),
+                "seriesWinner": s.get("winner"),
+                "tournamentId": s.get("tournamentId"),
+                "tournamentName": s.get("tournamentName"),
+                "team1": s.get("team1"),
+                "team2": s.get("team2"),
+            })
+    games.sort(key=lambda g: str(g.get("date") or ""), reverse=True)
     result = {"team1": team1, "team2": team2, "series": all_series,
-              "latest": latest}
+              "games": games, "latest": latest}
     _CACHE["h2h"][key] = {"at": time.time(), "data": result}
     return result
 
@@ -408,15 +425,36 @@ def _latest_match(series: dict) -> dict | None:
             "gold": sum((p.get("goldEarned") or 0) for p in team.get("players") or []),
             "players": players,
         }
+    t1_won = game.get("t1Won")
+    game_winner = (series.get("team1") if t1_won else series.get("team2")) \
+        if t1_won is not None else series.get("winner")
+    if not game_winner:
+        game_winner = (blue_name if (parsed.get("blueTeam") or {}).get("win")
+                       else red_name)
     return {
         "matchId": game["matchId"],
         "date": game.get("gameDate"),
         "seriesScore": series.get("score"),
-        "winner": series.get("winner"),
+        "winner": game_winner,
         "blue": teams.get("blueTeam"),
         "red": teams.get("redTeam"),
         "gold": (gold.get("points") or []),
     }
+
+
+def match_detail(match_id: str, tournament_id, team1: str, team2: str,
+                 date=None, score=None) -> dict | None:
+    if not match_id or not tournament_id or not team1 or not team2:
+        return None
+    series = {
+        "tournamentId": int(tournament_id),
+        "team1": team1,
+        "team2": team2,
+        "score": score,
+        "winner": None,
+        "games": [{"matchId": match_id, "gameDate": date, "t1Won": None}],
+    }
+    return _latest_match(series)
 
 
 def _team_name_for_players(players: list, tid, team1, team2) -> str | None:

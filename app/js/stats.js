@@ -29,6 +29,8 @@
     _teamsInflight: null,
     _h2h: {},
     _h2hInflight: {},
+    _match: {},
+    _matchInflight: {},
 
     /* Synchronous peek, so a card can render immediately on re-hover. */
     cached: function (riotId) {
@@ -131,6 +133,35 @@
         throw err;
       });
       this._h2hInflight[key] = p;
+      return p;
+    },
+
+    match: function (game) {
+      var key = game.matchId;
+      if (this._match[key]) return Promise.resolve(this._match[key]);
+      if (this._matchInflight[key]) return this._matchInflight[key];
+      var self = this;
+      var q = [
+        'matchId=' + encodeURIComponent(game.matchId),
+        'tid=' + encodeURIComponent(game.tournamentId),
+        'team1=' + encodeURIComponent(game.team1),
+        'team2=' + encodeURIComponent(game.team2),
+        'date=' + encodeURIComponent(game.date || ''),
+        'score=' + encodeURIComponent(game.seriesScore || '')
+      ].join('&');
+      var p = fetch(base() + '/h2h-match?' + q, { cache: 'no-store' })
+        .then(function (r) {
+          if (!r.ok) throw new Error('match HTTP ' + r.status);
+          return r.json();
+        }).then(function (data) {
+          delete self._matchInflight[key];
+          self._match[key] = data.match;
+          return data.match;
+        }).catch(function (err) {
+          delete self._matchInflight[key];
+          throw err;
+        });
+      this._matchInflight[key] = p;
       return p;
     }
   };

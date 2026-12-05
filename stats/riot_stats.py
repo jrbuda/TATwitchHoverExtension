@@ -950,11 +950,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 data = {"team1": team1, "team2": team2, "series": []}
             return self._send(200, {"ok": True, **data})
 
+        if path == "/stats/h2h-match":
+            match_id = (query.get("matchId") or [""])[0]
+            tid = (query.get("tid") or [""])[0]
+            team1 = (query.get("team1") or [""])[0]
+            team2 = (query.get("team2") or [""])[0]
+            date = (query.get("date") or [None])[0]
+            score = (query.get("score") or [None])[0]
+            if not match_id or not tid or not team1 or not team2:
+                return self._send(400, {"error": "matchId, tid, team1 and team2 required"})
+            try:
+                data = tournament.match_detail(
+                    match_id, tid, team1, team2, date, score
+                )
+            except Exception:  # noqa: BLE001
+                data = None
+            return self._send(200, {"ok": True, "match": data})
+
         return self._send(404, {"error": "not found"})
 
     def log_message(self, fmt: str, *args) -> None:
         if any(p in (fmt % args) for p in ("/stats/player", "/stats/health",
-                                           "/stats/teams", "/stats/icon", "/stats/h2h")):
+                                           "/stats/teams", "/stats/icon", "/stats/h2h",
+                                           "/stats/h2h-match")):
             return
         sys.stderr.write("  %s\n" % (fmt % args))
 

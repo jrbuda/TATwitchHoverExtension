@@ -466,7 +466,7 @@
     '</div>';
   }
 
-  function h2hBody(h2h, opponent, loading) {
+  function h2hBody(h2h, opponent, loading, matchState) {
     var vs = opponent ? 'vs ' + opponent.team : 'Head to head';
     if (loading) {
       return '<div class="ta-h2h__vs">' + esc(vs) + '</div>' +
@@ -477,14 +477,30 @@
       return '<div class="ta-h2h__vs">' + esc(vs) + '</div>' +
         '<div class="ta-card__msg">No previous matches between these teams.</div>';
     }
-    var latest = h2h.latest;
+    var games = (h2h && h2h.games) || [];
+    var state = matchState || {};
+    var index = state.index || 0;
+    var latest = state.data || (h2h && h2h.latest);
     var body = '<div class="ta-h2h__vs">' + esc(vs) + '</div>';
+    if (games.length) {
+      var game = games[index] || games[0];
+      var date = String((latest && latest.date) || game.date || '').slice(0, 10);
+      var winner = (latest && latest.winner) || game.seriesWinner || '';
+      body += '<div class="ta-h2h__nav">' +
+        '<button type="button" data-team-match="prev"' +
+          (index <= 0 ? ' disabled' : '') + '>\u2039</button>' +
+        '<span>MATCH ' + (index + 1) + ' OF ' + games.length +
+          ' \u00b7 ' + esc(date) + (winner ? ' \u00b7 ' + esc(winner) + ' won' : '') +
+        '</span>' +
+        '<button type="button" data-team-match="next"' +
+          (index >= games.length - 1 ? ' disabled' : '') + '>\u203a</button>' +
+      '</div>';
+      if (state.loading) {
+        body += '<div class="ta-card__msg">Loading match\u2026</div>';
+      }
+    }
     if (latest && latest.blue && latest.red) {
-      body += '<div class="ta-h2h__latest">Latest \u00b7 ' +
-        esc(String(latest.date || '').slice(0, 10)) + ' \u00b7 ' +
-        esc(latest.winner ? latest.winner + ' won' : (latest.seriesScore || '')) +
-        '</div>' +
-        matchTeamHtml(latest.blue, 'is-blue') +
+      body += matchTeamHtml(latest.blue, 'is-blue') +
         matchTeamHtml(latest.red, 'is-red') +
         goldChart(latest.gold);
     }
@@ -501,7 +517,7 @@
     return body;
   }
 
-  function renderTeam(team, view, h2h, opponent, loading) {
+  function renderTeam(team, view, h2h, opponent, loading, matchState) {
     var t = team || {};
     var s = t.stats || {};
     var st = t.standing || {};
@@ -536,7 +552,7 @@
     '</div>';
     var body;
     if (view === 'matches') {
-      body = h2hBody(h2h, opponent, loading);
+      body = h2hBody(h2h, opponent, loading, matchState);
     } else {
       body = '<div class="ta-season">' +
           '<div class="ta-season__record">' + esc(record) + '</div>' +
