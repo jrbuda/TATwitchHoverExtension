@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import time
 import re
+import shutil
+import subprocess
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -22,6 +24,7 @@ from datetime import datetime, timezone
 BASE = "https://thearchiveslol.com"
 TIMEOUT = 3.0
 TTL = 300.0
+FFMPEG = shutil.which("ffmpeg")
 
 _LOCK = None
 _CACHE: dict = {
@@ -278,6 +281,20 @@ def icon(team: str) -> tuple[bytes, str] | None:
         return None
     if not body or not body.startswith(b"\x89PNG"):
         return None
+    if FFMPEG:
+        try:
+            resized = subprocess.run(
+                [
+                    FFMPEG, "-hide_banner", "-loglevel", "error",
+                    "-i", "pipe:0", "-vf", "scale=128:128",
+                    "-f", "image2pipe", "-vcodec", "png", "pipe:1",
+                ],
+                input=body, capture_output=True, timeout=5,
+            )
+            if resized.returncode == 0 and resized.stdout.startswith(b"\x89PNG"):
+                body = resized.stdout
+        except Exception:  # noqa: BLE001
+            pass
     _CACHE["icons"][slug] = {"at": time.time(), "bytes": body, "type": ctype}
     return body, ctype
 

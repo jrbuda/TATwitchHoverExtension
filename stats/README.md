@@ -80,6 +80,8 @@ attaches a `tournament` object to each warmed player. The API contract is in
 - Failure/timeout omits `tournament`; Riot card data is unaffected.
 - No API key. The API is public, but it is still a new data processor; the
   privacy notice lists `thearchiveslol.com`.
+- Team icons are proxied through `/stats/icon` and resized with the server's
+  `ffmpeg` to 128×128, then cached; some source icons are 2–3 MB.
 
 The payload addition:
 
