@@ -42,6 +42,10 @@
       var slots = TA.HOTSPOTS.slots;
       var teamZones = TA.HOTSPOTS.teams || [];
       var teamHots = {};
+      var teamData = {};
+      var teamViews = {};
+      var teamH2H = {};
+      var teamLoading = {};
       var detailCache = {};
       var inflight = {};
       var lastPlayerSig = {};
@@ -223,12 +227,26 @@
             card.innerHTML = '<div class="ta-card__msg">No tournament team for this side.</div>';
             return;
           }
-          card.innerHTML = TA.cards.renderTeam(team);
-          placeTeamCard(side);
+          var otherSide = side === 'blue' ? 'red' : 'blue';
+          teamData[side] = { team: team, other: (data.teams || {})[otherSide] };
+          teamViews[side] = 'roster';
+          teamH2H[side] = null;
+          teamLoading[side] = false;
+          renderTeamCard(side);
         }).catch(function () {
           if (card.getAttribute('data-team') !== side) return;
           card.innerHTML = '<div class="ta-card__msg">Team stats unavailable.</div>';
         });
+      }
+
+      function renderTeamCard(side) {
+        var d = teamData[side];
+        if (!d) return;
+        card.innerHTML = TA.cards.renderTeam(
+          d.team, teamViews[side] || 'roster', teamH2H[side],
+          d.other, !!teamLoading[side]
+        );
+        placeTeamCard(side);
       }
 
       function hideTeam(side) {
@@ -304,9 +322,44 @@
       card.addEventListener('mouseleave', function () {
         var slotId = card.getAttribute('data-slot');
         if (slotId) hide(slotId);
+        var teamSide = card.getAttribute('data-team');
+        if (teamSide) hideTeam(teamSide);
       });
 
+      card.addEventListener('mouseenter', cancelHide);
+
       card.addEventListener('click', function (e) {
+        var teamSide = card.getAttribute('data-team');
+        if (teamSide) {
+          var teamBtn = e.target && e.target.closest &&
+            e.target.closest('[data-team-view]');
+          if (!teamBtn) return;
+          var view = teamBtn.getAttribute('data-team-view');
+          teamViews[teamSide] = view;
+          if (view === 'matches' && !teamH2H[teamSide] &&
+              !teamLoading[teamSide] && teamData[teamSide] &&
+              teamData[teamSide].other) {
+            teamLoading[teamSide] = true;
+            renderTeamCard(teamSide);
+            TA.stats.h2h(
+              teamData[teamSide].team.team,
+              teamData[teamSide].other.team
+            ).then(function (data) {
+              if (card.getAttribute('data-team') !== teamSide) return;
+              teamH2H[teamSide] = data;
+              teamLoading[teamSide] = false;
+              renderTeamCard(teamSide);
+            }).catch(function () {
+              if (card.getAttribute('data-team') !== teamSide) return;
+              teamLoading[teamSide] = false;
+              teamH2H[teamSide] = { series: [] };
+              renderTeamCard(teamSide);
+            });
+          } else {
+            renderTeamCard(teamSide);
+          }
+          return;
+        }
         var slotId = card.getAttribute('data-slot');
         if (!slotId || !e.target || !e.target.closest) return;
         cancelHide();

@@ -686,9 +686,91 @@ html, body {
   font-size: 10.5px;
 }
 
-.ta-card--team {
-  pointer-events: none;
+.ta-champ {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(200, 170, 110, .18);
 }
+
+.ta-champ__head {
+  color: #7d7a70;
+  font-size: 8.5px;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+}
+
+.ta-champ__record {
+  margin-top: 3px;
+  color: #f0e6d2;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 17px;
+}
+
+.ta-champ__sub {
+  margin-top: 2px;
+  color: #8f9bb0;
+  font-size: 10px;
+}
+
+.ta-champ-pool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 6px;
+  color: #8f9bb0;
+  font-size: 9.5px;
+}
+
+.ta-champ-pool b { color: #c8aa6e; font-weight: 500; }
+
+.ta-card--team {
+  pointer-events: auto;
+}
+
+.ta-team-tabs {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(200, 170, 110, .18);
+}
+
+.ta-team-tabs button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #7d7a70;
+  padding: 2px 7px;
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: .3px;
+  cursor: pointer;
+}
+
+.ta-team-tabs button.is-on {
+  color: #f0e6d2;
+  background: rgba(200, 170, 110, .12);
+  border-radius: 2px;
+}
+
+.ta-h2h {
+  margin-top: 8px;
+}
+
+.ta-h2h__row {
+  display: grid;
+  grid-template-columns: 72px 42px 1fr;
+  gap: 8px;
+  align-items: baseline;
+  padding: 5px 0;
+  border-bottom: 1px solid rgba(200, 170, 110, .12);
+  color: #8f9bb0;
+  font-size: 10px;
+}
+
+.ta-h2h__date { color: #c8aa6e; }
+.ta-h2h__score { color: #f0e6d2; }
+.ta-h2h__tour { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .ta-roster {
   margin-top: 8px;
@@ -704,6 +786,24 @@ html, body {
   color: #c9c3b4;
   font-size: 10.5px;
 }
+
+.ta-roster__row.is-active {
+  color: #f0e6d2;
+  background: rgba(200, 170, 110, .08);
+  margin: 0 -5px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-radius: 2px;
+}
+
+.ta-roster__row em {
+  color: #6a675e;
+  font-size: 8px;
+  font-style: normal;
+  letter-spacing: .4px;
+}
+
+.ta-roster__row em.in { color: #8fc77a; }
 
 .ta-roster__name {
   overflow: hidden;

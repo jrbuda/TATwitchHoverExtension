@@ -689,13 +689,22 @@ def _signature(players: list) -> str:
 
 def _warm(roster: list, signature: str, retry: bool = False) -> None:
     try:
-        by_name, _ = champion_maps()
+        by_name, by_key = champion_maps()
     except Exception as exc:  # noqa: BLE001
         with LOCK:
             STORE["warming"] = False
             STORE["error"] = f"ddragon: {type(exc).__name__}"
         log(f"! ddragon failed: {type(exc).__name__}")
         return
+
+    champ_names = {
+        key: value.get("name")
+        for key, value in by_name.items()
+        if value.get("name")
+    }
+    for entry in by_key.values():
+        if entry.get("id") and entry.get("name"):
+            champ_names[entry["id"].lower()] = entry["name"]
 
     def one(player: dict) -> tuple[str, dict]:
         riot_id = player["displayName"]
@@ -725,7 +734,7 @@ def _warm(roster: list, signature: str, retry: bool = False) -> None:
         existing = dict(STORE["players"]) if retry else {}
     existing.update(dict(results))
     try:
-        tournament.attach(existing, roster)
+        tournament.attach(existing, roster, champ_names)
     except Exception as exc:  # noqa: BLE001
         log(f"! tournament stats skipped: {type(exc).__name__}")
     with LOCK:
@@ -930,11 +939,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(body)
             return
 
+        if path == "/stats/h2h":
+            team1 = (query.get("team1") or [""])[0]
+            team2 = (query.get("team2") or [""])[0]
+            if not team1 or not team2:
+                return self._send(400, {"error": "team1 and team2 required"})
+            try:
+                data = tournament.h2h(team1, team2)
+            except Exception:  # noqa: BLE001
+                data = {"team1": team1, "team2": team2, "series": []}
+            return self._send(200, {"ok": True, **data})
+
         return self._send(404, {"error": "not found"})
 
     def log_message(self, fmt: str, *args) -> None:
         if any(p in (fmt % args) for p in ("/stats/player", "/stats/health",
-                                           "/stats/teams", "/stats/icon")):
+                                           "/stats/teams", "/stats/icon", "/stats/h2h")):
             return
         sys.stderr.write("  %s\n" % (fmt % args))
 

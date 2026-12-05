@@ -27,6 +27,8 @@
     _inflight: {},
     _teams: null,
     _teamsInflight: null,
+    _h2h: {},
+    _h2hInflight: {},
 
     /* Synchronous peek, so a card can render immediately on re-hover. */
     cached: function (riotId) {
@@ -108,6 +110,28 @@
 
     iconUrl: function (team) {
       return base() + '/icon?team=' + encodeURIComponent(team);
+    },
+
+    h2h: function (team1, team2) {
+      var key = [team1, team2].sort().join('|');
+      if (this._h2h[key]) return Promise.resolve(this._h2h[key]);
+      if (this._h2hInflight[key]) return this._h2hInflight[key];
+      var self = this;
+      var url = base() + '/h2h?team1=' + encodeURIComponent(team1) +
+        '&team2=' + encodeURIComponent(team2);
+      var p = fetch(url, { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('h2h HTTP ' + r.status);
+        return r.json();
+      }).then(function (data) {
+        delete self._h2hInflight[key];
+        self._h2h[key] = data;
+        return data;
+      }).catch(function (err) {
+        delete self._h2hInflight[key];
+        throw err;
+      });
+      this._h2hInflight[key] = p;
+      return p;
     }
   };
 })();

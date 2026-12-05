@@ -38,6 +38,9 @@ _CACHE: dict = {
     "memberships_puuid": {},
     "rid_map": {},
     "rid_map_at": 0.0,
+    "profiles": {},
+    "all_tournaments": [],
+    "h2h": {},
     "icons": {},
     "matches": {},
     "snapshots": {},
@@ -112,12 +115,14 @@ def _memberships() -> dict:
     for tid, data in rosters:
         for team, players in (data.get("rosters") or {}).items():
             roles = (data.get("roles") or {}).get(team) or {}
+            mains = set((data.get("mains") or {}).get(team) or [])
             _CACHE["team_rosters"][(tid, team)] = [
                 {
                     "puuid": p.get("puuid"),
                     "gameName": p.get("gameName"),
                     "tagLine": p.get("tagLine"),
                     "role": roles.get(p.get("puuid")),
+                    "main": p.get("puuid") in mains,
                 }
                 for p in (players or [])
             ]
@@ -174,6 +179,13 @@ def _rid_key(game_name, tag_line) -> str:
 
 def _player_rid(player: dict) -> str:
     return str(player.get("displayName") or "").strip().lower()
+
+
+def _role_key(value: str | None) -> str:
+    return {
+        "BOTTOM": "ADC", "BOT": "ADC", "UTILITY": "SUPPORT",
+        "SUPPORT": "SUPPORT", "MIDDLE": "MID", "MID": "MID",
+    }.get(str(value or "").upper(), str(value or "").upper())
 
 
 def _resolve_side(rids: list, memberships: dict) -> tuple[int, str] | None:
@@ -275,6 +287,146 @@ def _side_resolution(rids: list, memberships: dict,
         encrypted = [mapping[r] for r in rids if r in mapping]
         pair = _resolve_side(encrypted, memberships_puuid)
     return pair, mapping
+
+
+def h2h(team1: str, team2: str) -> dict:
+    """Series history between two teams, across every tournament."""
+    key = "|".join(sorted([team1, team2]))
+    cached = _CACHE["h2h"].get(key)
+    if cached and time.time() - cached["at"] < 600:
+        return cached["data"]
+
+    if not _CACHE["all_tournaments"]:
+        try:
+            _CACHE["all_tournaments"] = _fetch("/api/tournaments")
+        except Exception:  # noqa: BLE001
+            return {"team1": team1, "team2": team2, "series": []}
+
+    def series_for(t: dict):
+        tid = int(t["tournament_id"])
+        try:
+            data = _fetch(f"/api/tournament/{tid}/matches")
+        except Exception:  # noqa: BLE001
+            return []
+        found = []
+        for s in data.get("matches") or []:
+            if {s.get("team1"), s.get("team2")} != {team1, team2}:
+                continue
+            played = [
+                g for g in (s.get("games") or []) if g.get("matchId")
+            ]
+            if not played:
+                continue
+            dates = [g.get("gameDate") for g in played if g.get("gameDate")]
+            info = _tournament_info(tid)
+            found.append({
+                "id": s.get("id"),
+                "tournamentId": tid,
+                "tournamentName": info.get("name"),
+                "split": info.get("split"),
+                "division": info.get("division"),
+                "date": (max(dates) if dates else s.get("scheduledTime")),
+                "score": s.get("score"),
+                "winner": s.get("winner"),
+                "t1Wins": s.get("t1Wins"),
+                "t2Wins": s.get("t2Wins"),
+                "team1": s.get("team1"),
+                "team2": s.get("team2"),
+                "games": [
+                    {
+                        "matchId": g.get("matchId"),
+                        "gameDate": g.get("gameDate"),
+                        "duration": g.get("duration"),
+                        "t1Won": g.get("t1Won"),
+                    }
+                    for g in played
+                ],
+            })
+        return found
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        all_series = [
+            item
+            for group in pool.map(series_for, _CACHE["all_tournaments"])
+            for item in group
+        ]
+    all_series.sort(key=lambda s: str(s.get("date") or ""), reverse=True)
+    result = {"team1": team1, "team2": team2, "series": all_series}
+    _CACHE["h2h"][key] = {"at": time.time(), "data": result}
+    return result
+
+
+def _profile(puuid: str) -> dict:
+    if not puuid:
+        return {}
+    cached = _CACHE["profiles"].get(puuid)
+    if cached and time.time() - cached["at"] < TTL:
+        return cached["data"]
+    try:
+        data = _fetch(f"/api/player/{urllib.parse.quote(puuid)}/profile")
+    except Exception:  # noqa: BLE001
+        return {}
+    _CACHE["profiles"][puuid] = {"at": time.time(), "data": data}
+    return data
+
+
+def _opponents(snapshot: dict) -> set:
+    names = set()
+    for row in (snapshot.get("stats") or {}).get("stats") or []:
+        if row.get("team"):
+            names.add(row["team"])
+    for row in (snapshot.get("standings") or {}).get("standings") or []:
+        if row.get("team"):
+            names.add(row["team"])
+    return names
+
+
+def _champion_stats(profile: dict, start: str | None, opponents: set,
+                    champ_names: dict | None = None) -> list:
+    """Per-champion tournament-split split from profile recent matches."""
+    agg: dict[str, dict] = {}
+    for match in profile.get("matches") or []:
+        played = match.get("gameDate") or ""
+        if start and played[:10] < start:
+            continue
+        if opponents and match.get("opponent") not in opponents:
+            continue
+        raw_champ = match.get("champion")
+        if not raw_champ:
+            continue
+        champ = (champ_names or {}).get(str(raw_champ).lower(), raw_champ)
+        row = agg.setdefault(champ, {
+            "champion": champ, "games": 0, "wins": 0,
+            "kills": 0, "deaths": 0, "assists": 0,
+            "cs": 0, "damage": 0, "minutes": 0.0,
+        })
+        row["games"] += 1
+        row["wins"] += 1 if match.get("win") else 0
+        row["kills"] += match.get("kills") or 0
+        row["deaths"] += match.get("deaths") or 0
+        row["assists"] += match.get("assists") or 0
+        row["cs"] += match.get("cs") or 0
+        row["damage"] += match.get("damage") or 0
+        row["minutes"] += (match.get("duration") or 0) / 60.0
+    out = []
+    for row in agg.values():
+        minutes = row["minutes"] or 0
+        games = row["games"]
+        out.append({
+            "champion": row["champion"],
+            "games": games,
+            "wins": row["wins"],
+            "losses": games - row["wins"],
+            "winPct": round(100 * row["wins"] / games) if games else 0,
+            "kda": round((row["kills"] + row["assists"]) / max(1, row["deaths"]), 2),
+            "avgKills": round(row["kills"] / games, 1) if games else 0,
+            "avgDeaths": round(row["deaths"] / games, 1) if games else 0,
+            "avgAssists": round(row["assists"] / games, 1) if games else 0,
+            "csPerMin": round(row["cs"] / minutes, 1) if minutes else 0,
+            "dmgPerMin": round(row["damage"] / minutes) if minutes else 0,
+        })
+    out.sort(key=lambda r: (-r["games"], r["champion"]))
+    return out
 
 
 def _roster(snapshot: dict, team: str) -> list:
@@ -406,7 +558,7 @@ def team_payloads(roster: list, existing: dict) -> dict:
 
     out: dict = {}
     for side, rids in by_side.items():
-        pair, _ = _side_resolution(
+        pair, mapping = _side_resolution(
             rids, memberships, _CACHE["memberships_puuid"]
         )
         if not pair:
@@ -414,20 +566,59 @@ def team_payloads(roster: list, existing: dict) -> dict:
         tid, team = pair
         snap = _snapshot(tid)
         roster_rows = _CACHE["team_rosters"].get((tid, team), [])
-        starters = [p for p in roster_rows if p.get("role")]
+
+        live_roles = {
+            _player_rid(p): _role_key(p.get("position"))
+            for p in roster
+            if str(p.get("slot") or "").startswith(side + "-")
+        }
+        active_ids: set[str] = set()
+        active_roles: dict[str, str] = {}
+        for rid in rids:
+            item = next(
+                (x for x in memberships.get(rid, []) if x["team"] == team),
+                None,
+            )
+            enc = (item or {}).get("puuid") or mapping.get(rid)
+            if enc:
+                active_ids.add(enc)
+                active_roles[enc] = live_roles.get(rid, "")
+
+        full = []
+        for p in roster_rows:
+            main = bool(p.get("main"))
+            active = p.get("puuid") in active_ids
+            role = _role_key(p.get("role"))
+            active_role = active_roles.get(p.get("puuid"), "")
+            replacing = None
+            if active and not main:
+                for mate in roster_rows:
+                    if mate.get("main") and _role_key(mate.get("role")) == active_role:
+                        replacing = mate.get("gameName")
+                        break
+            full.append({
+                **p,
+                "main": main,
+                "active": active,
+                "role": role,
+                "activeRole": active_role,
+                "replacing": replacing,
+            })
+        full.sort(key=lambda p: (not p["main"], p.get("role") or "", p.get("gameName") or ""))
+
         out[side] = {
             "team": team,
             "tournament": _tournament_info(tid),
             "stats": _team_row(snap, team),
             "standing": _standing_row(snap, team),
-            "roster": starters or roster_rows,
+            "roster": full,
             "logo": f"/stats/icon?team={urllib.parse.quote(team)}",
             "players": len(rids),
         }
     return out
 
 
-def attach(existing: dict, roster: list) -> None:
+def attach(existing: dict, roster: list, champ_names: dict | None = None) -> None:
     """Attach a `tournament` block to player payloads, in place.
 
     `roster` is the live bridge list; slots carry blue-/red- prefixes. The
@@ -470,6 +661,7 @@ def attach(existing: dict, roster: list) -> None:
         team_row = _team_row(snap, team)
         standing = _standing_row(snap, team)
         info = _tournament_info(tid)
+        opponents = _opponents(snap)
         for player in roster:
             if not str(player.get("slot") or "").startswith(side + "-"):
                 continue
@@ -478,11 +670,11 @@ def attach(existing: dict, roster: list) -> None:
             if not rid or not entry:
                 continue
             row = _player_row(snap, team, rid)
-            enc = (mappings.get(side) or {}).get(rid)
             item = next(
                 (x for x in memberships.get(rid, []) if x["team"] == team),
                 None,
             )
+            enc = (item or {}).get("puuid") or (mappings.get(side) or {}).get(rid)
             if not item and enc:
                 item = next(
                     (x for x in memberships_puuid.get(enc, [])
@@ -493,6 +685,10 @@ def attach(existing: dict, roster: list) -> None:
                 row = _player_row_puuid(snap, team, enc)
             if not row:
                 continue
+            profile = _profile(enc) if enc else {}
+            champions = _champion_stats(
+                profile, info.get("start"), opponents, champ_names
+            )
             entry["tournament"] = {
                 **info,
                 "team": team,
@@ -512,6 +708,7 @@ def attach(existing: dict, roster: list) -> None:
                 "avgGold": row.get("avgGold"),
                 "avgVision": row.get("avgVision"),
                 "firstBloodPct": row.get("firstBloodPct"),
+                "champions": champions,
                 "teamStats": {
                     **team_row,
                     "standing": standing,

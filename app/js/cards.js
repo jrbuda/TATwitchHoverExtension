@@ -347,13 +347,37 @@
       return '<div class="ta-card__msg">No tournament profile for this player.</div>';
     }
     var standing = (t.teamStats && t.teamStats.standing) || {};
-    var teamWins = t.teamStats && t.teamStats.wins;
-    var teamLosses = t.teamStats && t.teamStats.losses;
+    var teamWins = standing.wins;
+    if (teamWins === undefined) teamWins = t.teamStats && t.teamStats.wins;
+    var teamLosses = standing.losses;
+    if (teamLosses === undefined && teamWins !== undefined) {
+      teamLosses = ((t.teamStats && t.teamStats.games) || 0) - teamWins;
+    }
     var seed = standing.seed ? 'Seed ' + standing.seed : '';
     var teamLine = [];
     if (teamWins !== undefined) teamLine.push('Team ' + teamWins + 'W ' + teamLosses + 'L');
     if (seed) teamLine.push(seed);
-    if (standing.points !== undefined) teamLine.push(standing.points + ' pts');
+    var champs = t.champions || [];
+    var champName = (ctx.champ && ctx.champ.name) || '';
+    var cur = null;
+    champs.forEach(function (c) {
+      if (String(c.champion || '').toLowerCase() === champName.toLowerCase()) cur = c;
+    });
+    var pool = champs.slice(0, 3).map(function (c) {
+      return '<span>' + esc(c.champion) + ' <b>' + Math.round(c.winPct || 0) + '%</b></span>';
+    }).join('');
+    var champBlock = champName
+      ? '<div class="ta-champ">' +
+          '<div class="ta-champ__head">This split \u00b7 ' + esc(champName) + '</div>' +
+          (cur
+            ? '<div class="ta-champ__record">' + cur.wins + 'W ' + cur.losses + 'L \u00b7 ' +
+                Math.round(cur.winPct || 0) + '%</div>' +
+              '<div class="ta-champ__sub">' + dec(cur.kda, 2) + ' KDA \u00b7 ' +
+                dec(cur.csPerMin, 1) + ' CS/min \u00b7 ' +
+                Math.round(cur.dmgPerMin || 0) + ' DMG/min</div>'
+            : '<div class="ta-champ__sub">No tournament games on this champion.</div>') +
+        '</div>'
+      : '';
     return '' +
       '<div class="ta-team">' +
         '<div class="ta-team__head">' +
@@ -381,28 +405,81 @@
       (teamLine.length
         ? '<div class="ta-team__standing">' + esc(teamLine.join(' \u00b7 ')) + '</div>'
         : '') +
+      champBlock +
+      (pool ? '<div class="ta-champ-pool">' + pool + '</div>' : '') +
       '<div class="ta-meta"><span>' + esc(t.name) + '</span>' +
         '<span>' + (t.start ? 'Since ' + esc(t.start) + ' \u00b7 ' : '') +
           (t.games || 0) + ' games</span></div>';
   }
 
-  function renderTeam(team) {
+  function renderTeam(team, view, h2h, opponent, loading) {
     var t = team || {};
     var s = t.stats || {};
     var st = t.standing || {};
     var info = t.tournament || {};
-    var record = [s.wins, s.losses].every(function (n) {
-      return typeof n === 'number';
-    }) ? s.wins + 'W ' + s.losses + 'L' : '';
+    var wins = st.wins !== undefined ? st.wins : s.wins;
+    var losses = st.losses !== undefined ? st.losses
+      : (typeof s.games === 'number' && typeof wins === 'number'
+        ? s.games - wins : undefined);
+    var record = typeof wins === 'number' && typeof losses === 'number'
+      ? wins + 'W ' + losses + 'L' : '';
     var meta = [info.name, st.seed ? 'Seed ' + st.seed : '']
       .filter(Boolean).join(' \u00b7 ');
     var roster = (t.roster || []).map(function (p) {
-      return '<div class="ta-roster__row">' +
+      var role = p.active ? (p.activeRole || p.role) : p.role;
+      var roleText = roleLabel(role);
+      if (p.active && !p.main && p.replacing) {
+        roleText += ' \u00b7 sub for ' + p.replacing;
+      }
+      return '<div class="ta-roster__row' + (p.active ? ' is-active' : '') + '">' +
         '<span class="ta-roster__name">' + esc(p.gameName) +
-          (p.tagLine ? ' #' + esc(p.tagLine) : '') + '</span>' +
-        '<span class="ta-roster__role">' + esc(roleLabel(p.role)) + '</span>' +
+          (p.tagLine ? ' #' + esc(p.tagLine) : '') +
+          (!p.main ? ' <em>SUB</em>' : '') +
+          (p.active ? ' <em class="in">IN</em>' : '') + '</span>' +
+        '<span class="ta-roster__role">' + esc(roleText) + '</span>' +
       '</div>';
     }).join('');
+    var tabs = '<div class="ta-team-tabs">' +
+      '<button type="button" data-team-view="roster" class="' +
+        (view === 'matches' ? '' : 'is-on') + '">Roster</button>' +
+      '<button type="button" data-team-view="matches" class="' +
+        (view === 'matches' ? 'is-on' : '') + '">Matches</button>' +
+    '</div>';
+    var body;
+    if (view === 'matches') {
+      var series = (h2h && h2h.series) || [];
+      body = loading
+        ? '<div class="ta-card__msg">Loading match history\u2026</div>'
+        : (!series.length
+          ? '<div class="ta-card__msg">No previous matches between these teams.</div>'
+          : '<div class="ta-h2h">' + series.map(function (g) {
+              var date = String(g.date || '').slice(0, 10);
+              var score = g.score || ((g.t1Wins || 0) + '-' + (g.t2Wins || 0));
+              return '<div class="ta-h2h__row">' +
+                '<span class="ta-h2h__date">' + esc(date) + '</span>' +
+                '<span class="ta-h2h__score">' + esc(score) + '</span>' +
+                '<span class="ta-h2h__tour">' + esc(g.tournamentName || '') + '</span>' +
+              '</div>';
+            }).join('') + '</div>');
+    } else {
+      body = '<div class="ta-season">' +
+          '<div class="ta-season__record">' + esc(record) + '</div>' +
+          '<div class="ta-season__sub">' + Math.round(s.winPct || 0) + '% \u00b7 ' +
+            (s.games || 0) + ' games</div>' +
+        '</div>' +
+        '<div class="ta-grid">' +
+          '<div class="ta-cell"><b>' + dec(s.avgKills, 1) + '</b><span>KILLS</span></div>' +
+          '<div class="ta-cell"><b>' + dec(s.avgDeaths, 1) + '</b><span>DEATHS</span></div>' +
+          '<div class="ta-cell"><b>' + dec(s.avgAssists, 1) + '</b><span>ASSISTS</span></div>' +
+          '<div class="ta-cell"><b>' + dec(s.avgDragons, 1) + '</b><span>DRAGONS</span></div>' +
+        '</div>' +
+        '<div class="ta-team__standing">' +
+          (st.wins !== undefined
+            ? 'Standing ' + st.wins + 'W ' + st.losses + 'L \u00b7 diff ' + (st.diff || 0)
+            : '') +
+        '</div>' +
+        (roster ? '<div class="ta-roster">' + roster + '</div>' : '');
+    }
     return '<div class="ta-teamcard">' +
       '<div class="ta-team__head">' +
         '<img class="ta-team__logo ta-team__logo--lg" alt="" src="' +
@@ -412,24 +489,8 @@
           '<div class="ta-team__meta">' + esc(meta) + '</div>' +
         '</div>' +
       '</div>' +
-      '<div class="ta-season">' +
-        '<div class="ta-season__record">' + esc(record) + '</div>' +
-        '<div class="ta-season__sub">' + Math.round(s.winPct || 0) + '% \u00b7 ' +
-          (s.games || 0) + ' games</div>' +
-      '</div>' +
-      '<div class="ta-grid">' +
-        '<div class="ta-cell"><b>' + dec(s.avgKills, 1) + '</b><span>KILLS</span></div>' +
-        '<div class="ta-cell"><b>' + dec(s.avgDeaths, 1) + '</b><span>DEATHS</span></div>' +
-        '<div class="ta-cell"><b>' + dec(s.avgAssists, 1) + '</b><span>ASSISTS</span></div>' +
-        '<div class="ta-cell"><b>' + dec(s.avgDragons, 1) + '</b><span>DRAGONS</span></div>' +
-      '</div>' +
-      '<div class="ta-team__standing">' +
-        (st.wins !== undefined
-          ? 'Standing ' + st.wins + 'W ' + st.losses + 'L \u00b7 ' +
-            (st.points || 0) + ' pts \u00b7 diff ' + (st.diff || 0)
-          : '') +
-      '</div>' +
-      (roster ? '<div class="ta-roster">' + roster + '</div>' : '') +
+      tabs +
+      body +
     '</div>';
   }
 
