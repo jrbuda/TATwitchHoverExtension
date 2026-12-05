@@ -442,7 +442,7 @@
     var line = coords(function (d) { return d; });
     var linePath = path(line);
     return '<div class="ta-gold">' +
-      '<div class="ta-gold__head">Gold difference <span>blue advantage</span></div>' +
+      '<div class="ta-gold__head">Gold difference</div>' +
       '<svg viewBox="0 0 500 80" role="img">' +
         '<path d="' + area(neg) + '" fill="rgba(213,107,120,.16)"/>' +
         '<path d="' + path(neg) + '" fill="none" stroke="#d56b78" stroke-width="2"/>' +
