@@ -77,6 +77,10 @@ attaches a `tournament` object to each warmed player. The API contract is in
   team row, standing and tournament display name.
 - `player/profile` is **not** used for the card: it aggregates across
   tournaments (one observed player had 58 games across two teams).
+- The API's `puuid` is an **encrypted Archives id**, not a Riot puuid. The
+  resolver matches current Riot IDs to rosters first; for a changed name it
+  calls the tokenless `/api/pre-registration-check/lookup` and continues with
+  the encrypted id.
 - Failure/timeout omits `tournament`; Riot card data is unaffected.
 - No API key. The API is public, but it is still a new data processor; the
   privacy notice lists `thearchiveslol.com`.

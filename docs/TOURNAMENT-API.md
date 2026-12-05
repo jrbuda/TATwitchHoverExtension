@@ -45,10 +45,50 @@ return 404 with `"No teams found"` / `"Player not found"`.
 | Thing | Format | Notes |
 |---|---|---|
 | Tournament | integer | `tournament_id`, e.g. `64` |
-| Player | Riot **puuid** | Not a numeric player id; the roster/profile endpoints use the puuid directly |
+| Player | **Encrypted Archives player id** | Not a Riot puuid. Riot Account-V1 returns `400 Exception decrypting ...` for it. |
 | Match | Riot match id | `NA1_5684915053`; the numeric series `id` from `/matches` is **not** accepted by `/api/match/{id}` |
 
 ## Endpoints
+
+### Riot ID to encrypted player id
+
+`POST /api/pre-registration-check/lookup`
+
+This is the tokenless bridge between the live Riot identity and the encrypted
+id used by rosters, stats and profiles:
+
+```json
+{ "entries": ["Owl#Hootz"] }
+```
+
+```json
+{
+  "ok": true,
+  "data": {
+    "players": [
+      {
+        "puuid": "hw0h7HZl33wh-...",
+        "gameName": "Owl",
+        "tagLine": "Hootz",
+        "peakTier": "DIAMOND",
+        "peakElo": 3654,
+        "peakPending": false,
+        "level": 940,
+        "gamesPlayed": 299
+      }
+    ]
+  }
+}
+```
+
+It accepts the same Riot ID / op.gg style entries as the pre-registration UI.
+It can take a couple of seconds per entry; batch all ten and cache. A bad entry
+returns an object with an `error` field.
+
+The stats service uses this only for live players whose current Riot ID is not
+directly present in the cached rosters. When the name matches, the fast
+Riot-ID roster join is used; when it does not (name change), the lookup maps
+the current name to the stable encrypted id and the join continues.
 
 ### List tournaments
 
@@ -86,7 +126,7 @@ the query string `?active=1` is **ignored** (it still returns all 33).
 }
 ```
 
-`mains` are five puuids per team; `roles` maps puuid to `TOP`, `JUNGLE`,
+`mains` are five encrypted player ids per team; `roles` maps that id to `TOP`, `JUNGLE`,
 `MIDDLE`, `BOTTOM` or `UTILITY`.
 
 ### Tournament matches
@@ -214,6 +254,8 @@ the ban feed is not populated yet. Do not make a card depend on it.
 ### Player profile - the useful one for the hover card
 
 `GET /api/player/{puuid}/profile`
+
+The path parameter is the **encrypted Archives id**, not a Riot puuid.
 
 ```json
 {
@@ -393,12 +435,15 @@ These were tried and returned 404 (do not build on them):
 Do this server-side in `stats/riot_stats.py`, behind the existing relay:
 
 1. On warm, fetch `/api/tournaments`, keep `active == 1`, then fetch each active
-   tournament's rosters. Cache for ~5 minutes. Build `puuid -> [(tid, team,
-   role)]`.
-2. For each side, count the `(tid, team)` pairs across its five puuids and take
+   tournament's rosters. Cache for ~5 minutes. Build both a fast
+   `Riot-ID -> [(tid, team, role, encrypted id)]` map and an
+   `encrypted id -> [...]` map.
+2. For each side, count the `(tid, team)` pairs across its five players and take
    the pair with the most players. Require at least 3/5 so a mixed or broken
    roster does not produce a confident wrong team. Tie-break on the newer
-   tournament id.
+   tournament id. If a current Riot ID is not in the roster (name change), call
+   `POST /api/pre-registration-check/lookup` for the missing IDs and continue
+   with the encrypted ids.
 3. Fetch that tournament's `/stats` and `/standings` once. Find the team row,
    the standing row, and the player row by puuid. Add a `tournament` object to
    `/stats/player` from the **tournament-scoped** rows:

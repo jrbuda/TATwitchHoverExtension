@@ -197,6 +197,46 @@ paths:
                   data: { $ref: '#/components/schemas/PlayerProfile' }
         '404': { $ref: '#/components/responses/Error' }
 
+  /api/pre-registration-check/lookup:
+    post:
+      tags: [Players]
+      summary: Map current Riot IDs to encrypted player ids
+      description: |
+        Tokenless public lookup used by the pre-registration page. Accepts
+        Riot IDs / op.gg-style entries and returns the **encrypted Archives
+        player id** used by rosters, stats and profile endpoints. A bad entry
+        comes back with an `error` field. Can take a couple of seconds per
+        entry, so batch and cache.
+      operationId: lookupPlayers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entries]
+              properties:
+                entries:
+                  type: array
+                  items: { type: string, example: 'Owl#Hootz' }
+      responses:
+        '200':
+          description: Lookup results
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean }
+                  data:
+                    type: object
+                    required: [players]
+                    properties:
+                      players:
+                        type: array
+                        items: { $ref: '#/components/schemas/LookupPlayer' }
+
   /api/player/{puuid}/smurfs:
     get:
       tags: [Players]
@@ -519,6 +559,22 @@ components:
         roleCounts:
           type: object
           additionalProperties: { type: integer }
+      additionalProperties: true
+
+    LookupPlayer:
+      type: object
+      properties:
+        puuid:
+          type: string
+          description: Encrypted Archives player id, not a Riot puuid.
+        gameName: { type: string }
+        tagLine: { type: string }
+        peakTier: { type: string, nullable: true }
+        peakElo: { type: number, nullable: true }
+        peakPending: { type: boolean }
+        level: { type: integer, nullable: true }
+        gamesPlayed: { type: integer, nullable: true }
+        error: { type: string, nullable: true }
       additionalProperties: true
 
     TournamentStats:

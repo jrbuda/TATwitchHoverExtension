@@ -35,6 +35,9 @@ _CACHE: dict = {
     "season_at": 0.0,
     "season": {},
     "team_rosters": {},
+    "memberships_puuid": {},
+    "rid_map": {},
+    "rid_map_at": 0.0,
     "icons": {},
     "matches": {},
     "snapshots": {},
@@ -92,6 +95,7 @@ def _memberships() -> dict:
         return _CACHE["memberships"]
     tournaments = _tournaments()
     result: dict[str, list] = {}
+    by_puuid: dict[str, list] = {}
     _CACHE["team_rosters"] = {}
 
     def fetch_one(t: dict):
@@ -127,7 +131,15 @@ def _memberships() -> dict:
                     "role": roles.get(player.get("puuid")),
                     "puuid": player.get("puuid"),
                 })
+                if player.get("puuid"):
+                    by_puuid.setdefault(player["puuid"], []).append({
+                        "tid": tid,
+                        "team": team,
+                        "role": roles.get(player.get("puuid")),
+                        "puuid": player.get("puuid"),
+                    })
     _CACHE["memberships"] = result
+    _CACHE["memberships_puuid"] = by_puuid
     _CACHE["rosters_at"] = now
     return result
 
@@ -200,6 +212,69 @@ def _player_row(snapshot: dict, team: str, rid: str) -> dict:
         if _rid_key(row.get("gameName"), row.get("tagLine")) == rid:
             return row
     return {}
+
+
+def _player_row_puuid(snapshot: dict, team: str, puuid: str) -> dict:
+    players = (snapshot.get("stats") or {}).get("playersByTeam") or {}
+    for row in players.get(team) or []:
+        if row.get("puuid") == puuid:
+            return row
+    return {}
+
+
+def _lookup_rids(rids: list) -> dict:
+    """Map current Riot IDs to the site's encrypted player ids.
+
+    The endpoint is public and tokenless, but it resolves each entry through
+    Riot and can take a couple of seconds per entry. Only call it for players
+    whose Riot ID did not match a roster directly.
+    """
+    wanted = [r for r in rids if r]
+    if not wanted:
+        return {}
+    now = time.time()
+    cached = (dict(_CACHE["rid_map"])
+              if now - _CACHE["rid_map_at"] < 3600 else {})
+    missing = [r for r in wanted if r not in cached]
+    if not missing:
+        return {r: cached[r] for r in wanted}
+    body = json.dumps({"entries": missing}).encode("utf-8")
+    req = urllib.request.Request(
+        f"{BASE}/api/pre-registration-check/lookup",
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "TA-overlay/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            payload = json.loads(resp.read())
+    except Exception:  # noqa: BLE001
+        return {r: cached[r] for r in wanted if r in cached}
+    for player in (payload.get("data") or {}).get("players") or []:
+        if player.get("error"):
+            continue
+        rid = _rid_key(player.get("gameName"), player.get("tagLine"))
+        if rid and player.get("puuid"):
+            cached[rid] = player["puuid"]
+    if any(r in cached for r in missing):
+        _CACHE["rid_map"] = cached
+        _CACHE["rid_map_at"] = now
+    return {r: cached[r] for r in wanted if r in cached}
+
+
+def _side_resolution(rids: list, memberships: dict,
+                     memberships_puuid: dict) -> tuple[tuple[int, str] | None, dict]:
+    """Resolve a side directly, then use the encrypted-id mapping only if needed."""
+    pair = _resolve_side(rids, memberships)
+    missing = [r for r in rids if not memberships.get(r)]
+    mapping = _lookup_rids(missing) if missing else {}
+    if not pair:
+        mapping = _lookup_rids(rids)
+        encrypted = [mapping[r] for r in rids if r in mapping]
+        pair = _resolve_side(encrypted, memberships_puuid)
+    return pair, mapping
 
 
 def _roster(snapshot: dict, team: str) -> list:
@@ -331,7 +406,9 @@ def team_payloads(roster: list, existing: dict) -> dict:
 
     out: dict = {}
     for side, rids in by_side.items():
-        pair = _resolve_side(rids, memberships)
+        pair, _ = _side_resolution(
+            rids, memberships, _CACHE["memberships_puuid"]
+        )
         if not pair:
             continue
         tid, team = pair
@@ -361,6 +438,7 @@ def attach(existing: dict, roster: list) -> None:
         return
     try:
         memberships = _memberships()
+        memberships_puuid = _CACHE["memberships_puuid"]
     except Exception:  # noqa: BLE001
         return
 
@@ -375,12 +453,14 @@ def attach(existing: dict, roster: list) -> None:
             by_slot_side[side].append(rid)
 
     resolved: dict[int, tuple[int, str]] = {}
+    mappings: dict[int, dict] = {}
     for side, rids in by_slot_side.items():
         if not rids:
             continue
-        pair = _resolve_side(rids, memberships)
+        pair, mapping = _side_resolution(rids, memberships, memberships_puuid)
         if pair:
             resolved[side] = pair
+            mappings[side] = mapping
 
     snapshots: dict[int, dict] = {}
     for side, (tid, team) in resolved.items():
@@ -398,12 +478,25 @@ def attach(existing: dict, roster: list) -> None:
             if not rid or not entry:
                 continue
             row = _player_row(snap, team, rid)
+            enc = (mappings.get(side) or {}).get(rid)
+            item = next(
+                (x for x in memberships.get(rid, []) if x["team"] == team),
+                None,
+            )
+            if not item and enc:
+                item = next(
+                    (x for x in memberships_puuid.get(enc, [])
+                     if x["team"] == team),
+                    None,
+                )
+            if not row and enc:
+                row = _player_row_puuid(snap, team, enc)
             if not row:
                 continue
             entry["tournament"] = {
                 **info,
                 "team": team,
-                "role": row.get("mainRole") or (memberships.get(rid) or [{}])[0].get("role"),
+                "role": row.get("mainRole") or (item or {}).get("role"),
                 "games": row.get("games") or 0,
                 "wins": row.get("wins") or 0,
                 "losses": row.get("losses") or 0,
