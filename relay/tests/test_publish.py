@@ -189,6 +189,20 @@ def test_a_stale_channel_says_so_and_leaves_the_other_alone(relay, monkeypatch) 
     assert relay.state(A, old[1])[0] == 200
 
 
+def test_a_transformed_champion_is_still_the_same_pick(relay) -> None:
+    relay.publish(A, roster("Gnar"), claim(A))
+    before = relay.state(A)
+    lines = len(relay.audit())
+    relay.publish(A, roster("Mega Gnar"), claim(A))
+    assert relay.state(A)[2] == roster("Gnar")
+    assert relay.state(A, before[1])[0] == 304
+    assert len(relay.audit()) == lines  # no "roster changed"
+    relay.publish(A, WAITING, claim(A))
+    assert relay.state(A)[2]["blue"] == roster("Gnar")["blue"]
+    for odd in ([{"championName": ["Mega Gnar"]}, "x", {}], "x", None):
+        assert relay.publish(A, {**roster("Gnar"), "blue": odd}, claim(A))[0] == 200
+
+
 # -- the last match ---------------------------------------------------------- #
 
 WAITING = {"connected": False, "phase": "Disconnected", "gameTimeSeconds": None,
