@@ -20,6 +20,8 @@
     /* '' = same origin (the bridge serving this page). Overridden for the Twitch
        extension by js/config.js, which points at the public relay. */
     apiBase: (TA.CONFIG && TA.CONFIG.dataUrl) || '',
+    /* ?channel= from the page URL. For OBS and local use only; see _query. */
+    channel: '',
     intervalMs: (TA.CONFIG && TA.CONFIG.pollMs) || 2000,
     _timer: null,
     _onUpdate: null,
@@ -45,9 +47,30 @@
       return this._status;
     },
 
+    /* Which feed to ask for, or null while that is not known. On Twitch it is always the
+       channel being watched, as Twitch itself names it, whatever the page URL says. */
+    _query: function () {
+      if (TA.twitch && TA.twitch.onTwitch) {
+        var id = TA.twitch.auth && TA.twitch.auth.channelId;
+        return id ? '?broadcaster=' + encodeURIComponent(id) : null;
+      }
+      return this.channel ? '?channel=' + encodeURIComponent(this.channel) : '';
+    },
+
+    /* Ask now instead of at the next tick. */
+    refresh: function () {
+      if (this._timer) this._poll();
+    },
+
     _poll: function () {
       var self = this;
-      fetch(this.apiBase + '/api/state', { cache: 'no-store' })
+      var query = this._query();
+      if (query === null) {
+        this._status = { connected: false, message: 'waiting for Twitch' };
+        this._onUpdate(null);
+        return;
+      }
+      fetch(this.apiBase + '/api/state' + query, { cache: 'no-store' })
         .then(function (r) {
           if (!r.ok) throw new Error('bridge returned HTTP ' + r.status);
           return r.json();

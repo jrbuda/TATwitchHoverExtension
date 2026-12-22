@@ -189,6 +189,53 @@ def test_a_stale_channel_says_so_and_leaves_the_other_alone(relay, monkeypatch) 
     assert relay.state(A, old[1])[0] == 200
 
 
+# -- the Twitch extension's feed --------------------------------------------- #
+
+def test_each_broadcaster_gets_only_its_own_channel(relay) -> None:
+    third = "thearchiveslol3"
+    relay.handler.channels = Channels("url", FakeFetch({"channels": [A, B, third]}))
+    relay.handler.channels.refresh()
+    ids = {"101": A, "102": B, "103": third}
+    relay.handler.broadcasters = relay_module.parse_broadcasters(
+        ",".join(f"{broadcaster}:{channel}" for broadcaster, channel in ids.items()))
+    champions = {A: "Ahri", B: "Lux"}
+    for channel, champion in champions.items():
+        relay.publish(channel, roster(champion), claim(channel))
+
+    def ask(query: str, headers=None):
+        return relay.call("GET", f"/api/state?{query}", headers=headers)
+
+    for broadcaster, channel in ids.items():
+        status, headers, body = ask(f"broadcaster={broadcaster}")
+        assert status == 200 and body == relay.state(channel)[2]
+        assert ask(f"broadcaster={broadcaster}", {"If-None-Match": headers["ETag"]})[0] == 304
+    assert ask("broadcaster=102")[2] == roster("Lux")
+    assert ask("broadcaster=103")[2]["connected"] is False
+    # An unknown one never falls back to anything, not even to a channel named beside it.
+    for query in ("broadcaster=999", "broadcaster=", f"broadcaster={A}",
+                  f"broadcaster=999&channel={A}", f"channel={A}&broadcaster=999"):
+        status, _, body = ask(query)
+        refused((status, body), 404, "not_found")
+    # A broadcaster id cannot be used to publish.
+    status, _, body = relay.call("POST", "/api/publish?broadcaster=101", roster("Vi"), claim())
+    refused((status, body), 400, "invalid_request")
+
+
+def test_a_broadcaster_mapped_to_a_channel_the_hub_does_not_know(relay) -> None:
+    relay.handler.broadcasters = {"101": "someoneelse"}
+    status, _, body = relay.call("GET", "/api/state?broadcaster=101")
+    refused((status, body), 404, "not_found")
+
+
+def test_parse_broadcasters() -> None:
+    parse = relay_module.parse_broadcasters
+    assert parse("") == {}
+    assert parse(f" 1:{A} , 2:{B},") == {"1": A, "2": B}
+    for bad in (A, f"{A}:1", "1:", f":{A}", f"1:{A},1:{B}"):
+        with pytest.raises(SystemExit, match="TA_BROADCASTERS"):
+            parse(bad)
+
+
 # -- who may publish --------------------------------------------------------- #
 
 @pytest.mark.parametrize(

@@ -15,8 +15,16 @@
   var TA = (window.TA = window.TA || {});
   var ext = (window.Twitch && window.Twitch.ext) ? window.Twitch.ext : null;
 
+  /* The helper script loads everywhere, OBS included, so its presence proves nothing.
+     Twitch serves the extension from its own host and adds these parameters to the URL,
+     which is also what the helper itself goes by. */
+  var where = window.location || {};
+  var onTwitch = /\.ext-twitch\.tv$/i.test(where.hostname || '') ||
+    (/[?&]anchor=/.test(where.search || '') && /[?&]mode=/.test(where.search || ''));
+
   TA.twitch = {
     isExtension: !!ext,
+    onTwitch: onTwitch,
     auth: null,
     context: null,
 
