@@ -47,9 +47,13 @@ async function page({ search = '', hostname = 'localhost', ext = false, answer }
   window.TA.sources = { ddragon: source };
   window.TA.pickSource = () => source;
   window.TA.ui = {
-    mount: () => ({
+    mount: (stage, state) => ({
       setStatus: (text) => seen.statuses.push(text),
-      setMatch: (match) => seen.matches.push(match['blue-1']),
+      setMatch: (match, players, opts) => {
+        const { stale, waiting } = opts;
+        Object.assign(state, { match, players, stale, waiting });  // as the real one does
+        seen.matches.push(waiting ? 'waiting' : (stale ? 'last: ' : '') + match['blue-1']);
+      },
       showSlot() {}
     })
   };
@@ -76,7 +80,7 @@ const tests = {
       await settle();
       const url = RELAY + '/api/state?broadcaster=101';
       assert.deepStrictEqual(seen.urls, [url, url]);
-      assert.deepStrictEqual(seen.matches, ['Ahri', 'Ahri']);
+      assert.deepStrictEqual(seen.matches, ['waiting', 'Ahri', 'Ahri']);
     }
   },
 
@@ -95,26 +99,51 @@ const tests = {
     }
   },
 
-  'a missing, stale or 404 feed: the idle state and no roster': async () => {
-    const stale = { ...game('Ahri').body, connected: false, stale: true };
-    for (const feed of [{ status: 404 }, { body: { connected: false } }, { body: stale }]) {
+  'a missing or 404 feed: waiting, and no roster': async () => {
+    for (const feed of [{ status: 404 }, { body: { connected: false, blue: [], red: [] } }]) {
       const seen = await page({ search: TWITCH, ext: true, answer: () => feed });
       seen.authorize({ channelId: '999' });
-      for (let i = 0; i < 3; i++) {
-        await settle();
-        seen.tick();
-      }
       await settle();
-      assert.match(seen.statuses.at(-1), /^Live match data unavailable/);
-      assert.deepStrictEqual(seen.matches, []);
+      assert.match(seen.statuses.at(-1), /^Waiting on the game to start\u2026$/);
+      assert(seen.matches.every((shown) => shown === 'waiting'));
       assert(seen.urls.every((url) => url.endsWith('?broadcaster=999')));
     }
   },
 
-  'Twitch never says who: the idle state and no request': async () => {
+  'after a game: the last match, labelled, until the next one': async () => {
+    let feed = game('Ahri');
+    const seen = await page({ search: TWITCH, ext: true, answer: () => feed });
+    const poll = async (next) => { feed = next; seen.tick(); await settle(); };
+    seen.authorize({ channelId: '101' });
+    await settle();
+    await poll({ body: { ...game('Ahri').body, connected: false, stale: true, lastMatch: true } });
+    assert.strictEqual(seen.matches.at(-1), 'last: Ahri');
+    assert.match(seen.statuses.at(-1), /showing the last match$/);
+    await poll(game('Lux'));
+    assert.strictEqual(seen.matches.at(-1), 'Lux');
+    assert.strictEqual(seen.statuses.at(-1), '');
+  },
+
+  'a failed request or two does not clear a running game': async () => {
+    let feed = game('Ahri');
+    const seen = await page({ search: TWITCH, ext: true, answer: () => feed });
+    const poll = async (next) => { feed = next; seen.tick(); await settle(); };
+    seen.authorize({ channelId: '101' });
+    await settle();
+    await poll({ status: 502 });
+    await poll({ status: 502 });
+    await poll(game('Ahri'));
+    await poll({ status: 502 });
+    await poll({ status: 502 });
+    assert.strictEqual(seen.matches.at(-1), 'Ahri');
+    await poll({ status: 502 });
+    assert.strictEqual(seen.matches.at(-1), 'waiting');
+  },
+
+  'Twitch never says who: waiting, and no request': async () => {
     const seen = await page({ search: TWITCH, ext: true });
     for (let i = 0; i < 3; i++) seen.tick();
-    assert.match(seen.statuses.at(-1), /^Live match data unavailable/);
+    assert.match(seen.statuses.at(-1), /^Waiting on the game to start/);
     assert.deepStrictEqual(seen.urls, []);
   }
 };

@@ -111,22 +111,12 @@
     if (q.bridge) live.apiBase = String(q.bridge).replace(/\/+$/, '');
     if (q.channel) live.channel = String(q.channel);
 
-    var failures = 0;
     var resolvedNames = {};   /* display name -> Data Dragon id */
+    var applySeq = 0;
+    var misses = 0;
 
-    live.start(function (payload) {
-      if (!payload || !payload.connected) {
-        failures++;
-        /* Tolerate a few misses: the live endpoint 404s during loading screens. */
-        if (failures >= 3) {
-          ui.setStatus('Live match data unavailable \u2014 showing demo champions');
-        }
-        return;
-      }
-
-      failures = 0;
-      ui.setStatus('');
-
+    function applyRoster(payload) {
+      var seq = ++applySeq;
       var parsed = splitLivePayload(payload);
       var names = [];
       Object.keys(parsed.players).forEach(function (slot) {
@@ -142,15 +132,51 @@
           resolvedNames[n] = id;
         });
       })).then(function () {
+        if (seq !== applySeq) return;   /* a newer poll already won */
         Object.keys(parsed.players).forEach(function (slot) {
           var n = parsed.players[slot].championName;
           parsed.match[slot] = n ? (resolvedNames[n] || null) : null;
         });
-        ui.setMatch(parsed.match, parsed.players);
+        ui.setMatch(parsed.match, parsed.players, {
+          stale: !payload.connected,
+          waiting: false
+        });
       }).catch(function (err) {
+        if (seq !== applySeq) return;
         console.warn('[TA] champion name resolution failed', err);
-        ui.setMatch(parsed.match, parsed.players);
+        ui.setMatch(parsed.match, parsed.players, {
+          stale: !payload.connected,
+          waiting: false
+        });
       });
+    }
+
+    live.start(function (payload) {
+      var hasRoster = !!(payload && (
+        (payload.blue && payload.blue.length) ||
+        (payload.red && payload.red.length)
+      ));
+
+      /* One failed request is not the end of the game: keep what is shown until
+         the third in a row. */
+      misses = payload ? 0 : misses + 1;
+      if (!payload && misses < 3 && !state.waiting) return;
+
+      if (!payload || (!payload.connected && !hasRoster)) {
+        applySeq++;   /* cancel any name resolution still in flight */
+        ui.setStatus('Waiting on the game to start\u2026', 'wait');
+        ui.setMatch(state.match, {}, { waiting: true });
+        return;
+      }
+
+      if (payload.connected) {
+        ui.setStatus('');
+      } else {
+        /* The relay keeps the last connected roster and marks it stale. Show
+           it, clearly labelled, while the next game is being set up. */
+        ui.setStatus('Waiting on the game to start \u2014 showing the last match', 'wait');
+      }
+      applyRoster(payload);
     });
   }
 
@@ -174,7 +200,9 @@
       source: source,
       match: q.champs ? matchFromCsv(q.champs) : clone(DEFAULT_MATCH),
       players: {},
-      views: dataViews(q)
+      views: dataViews(q),
+      stale: false,
+      waiting: mode === 'live'
     };
 
     /* ?frame=<url> drops the broadcast artwork in behind the hotspots so the two

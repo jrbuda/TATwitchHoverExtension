@@ -135,7 +135,9 @@
           player: player,
           stats: stats,
           slot: slotId,
-          view: view
+          view: view,
+          stale: !!state.stale,
+          waiting: !!state.waiting
         });
         wirePortraitFallback(champ);
         var p = player || {};
@@ -437,9 +439,14 @@
 
         /* match:   { 'blue-1': 'Ahri', ... }  champion ids per slot
            players: { 'blue-1': {displayName, kills, ...}, ... }  live data, optional */
-        setMatch: function (match, players) {
+        setMatch: function (match, players, opts) {
+          opts = opts || {};
+          var wasWaiting = !!state.waiting;
+          var wasStale = !!state.stale;
           state.match = match;
           state.players = players || {};
+          state.stale = !!opts.stale;
+          state.waiting = !!opts.waiting;
           var matchKey = Object.keys(match).sort().map(function (k) {
             return k + '=' + match[k];
           }).join('|') + '|' + Object.keys(state.players).sort().map(function (k) {
@@ -453,6 +460,17 @@
 
           var openSlot = card.getAttribute('data-slot');
           if (!openSlot) return;
+
+          /* A change between live / last-match / waiting changes the card
+             chrome, not just the player line. */
+          if (wasWaiting !== state.waiting || wasStale !== state.stale) {
+            var flagChamp = detailCache[state.match[openSlot]];
+            if (flagChamp) {
+              renderCard(flagChamp, openSlot);
+              placeCard(slotById(openSlot));
+              return;
+            }
+          }
 
           /* Rebuild only when the champion or the live line actually changed:
              live polls arrive every 2 s and the card may be mid-fetch. */
@@ -472,7 +490,8 @@
           }
         },
 
-        setStatus: function (text) {
+        setStatus: function (text, kind) {
+          banner.className = 'ta-banner' + (kind ? ' ta-banner--' + kind : '');
           if (text) {
             banner.textContent = text;
             banner.style.display = '';

@@ -92,13 +92,23 @@ class Store:
         """Returns whether the channel's roster changed."""
         body = json.dumps(payload, separators=(",", ":"), sort_keys=True)
         roster = roster_of(payload)
+        live = bool(payload.get("connected"))
         with self._lock:
             before = self._channels.get(channel)
+            # Keep the last connected roster. The bridge keeps publishing
+            # `connected: false` while it waits for the next game, so without
+            # this the last match would be overwritten by an empty payload
+            # seconds after the game ends.
+            last = before["last"] if before else None
+            if live and any(roster[1:]):
+                last = payload
             self._channels[channel] = {
                 "body": body,
                 "etag": make_etag(channel, body),
                 "received": time.time(),
                 "roster": roster,
+                "live": live,
+                "last": last,
             }
         return before is None or before["roster"] != roster
 
@@ -121,24 +131,23 @@ class Store:
             ]
 
     def connected_body(self, channel: str) -> tuple[str, str]:
-        """Body + ETag to serve, downgrading to disconnected when stale."""
+        """Body + ETag to serve, downgrading to disconnected when stale.
+
+        A disconnected channel still gets its own last connected roster, flagged
+        `lastMatch`, so the overlay can show the previous game instead of an
+        empty demo roster while the next one is being set up.
+        """
         entry = self.get(channel)
-        if entry is None:
-            body = json.dumps(
-                {"connected": False, "phase": "Disconnected", "blue": [], "red": []},
-                separators=(",", ":"), sort_keys=True,
-            )
-            return body, make_etag(channel, body)
+        if entry and entry["live"]:
+            if (time.time() - entry["received"]) <= STALE_AFTER_SECONDS:
+                return entry["body"], entry["etag"]
 
-        if (time.time() - entry["received"]) > STALE_AFTER_SECONDS:
-            stale = json.loads(entry["body"])
-            stale["connected"] = False
-            stale["phase"] = "Disconnected"
-            stale["stale"] = True
-            body = json.dumps(stale, separators=(",", ":"), sort_keys=True)
-            return body, make_etag(channel, body)
-
-        return entry["body"], entry["etag"]
+        payload = {"connected": False, "phase": "Disconnected", "blue": [], "red": []}
+        if entry and entry["last"]:
+            payload = {**entry["last"], "connected": False, "phase": "Disconnected",
+                       "stale": True, "lastMatch": True}
+        body = json.dumps(payload, separators=(",", ":"), sort_keys=True)
+        return body, make_etag(channel, body)
 
 
 class RateLimit:

@@ -189,6 +189,42 @@ def test_a_stale_channel_says_so_and_leaves_the_other_alone(relay, monkeypatch) 
     assert relay.state(A, old[1])[0] == 200
 
 
+# -- the last match ---------------------------------------------------------- #
+
+WAITING = {"connected": False, "phase": "Disconnected", "gameTimeSeconds": None,
+           "blue": [], "red": []}  # what the bridge publishes between games
+
+
+def test_the_last_match_stays_until_the_next_one(relay) -> None:
+    relay.publish(A, WAITING, claim(A))
+    before = relay.state(A)[2]
+    assert before["connected"] is False and before["blue"] == [] and "lastMatch" not in before
+
+    relay.publish(A, roster("Ahri", 7), claim(A))
+    assert "lastMatch" not in relay.state(A)[2]
+    loading = {**WAITING, "connected": True}  # the next game, before it names its players
+    for between in (WAITING, WAITING, loading, WAITING):
+        assert relay.publish(A, between, claim(A))[0] == 200
+    last = relay.state(A)
+    assert last[2] == {**roster("Ahri", 7), "connected": False, "phase": "Disconnected",
+                       "stale": True, "lastMatch": True}
+    assert relay.state(A, last[1])[0] == 304
+
+    relay.publish(A, roster("Lux"), claim(A))
+    assert relay.state(A)[2] == roster("Lux")
+
+
+def test_the_last_match_of_one_channel_is_never_shown_on_another(relay) -> None:
+    relay.publish(A, roster("Ahri"), claim(A))
+    for channel in (A, B):
+        relay.publish(channel, WAITING, claim(channel))
+    assert relay.state(A)[2]["lastMatch"] is True
+    assert relay.state(B)[2]["blue"] == [] and "lastMatch" not in relay.state(B)[2]
+    relay.publish(B, roster("Lux"), claim(B))
+    relay.publish(B, WAITING, claim(B))
+    assert [relay.state(c)[2]["blue"][0]["championName"] for c in (A, B)] == ["Ahri", "Lux"]
+
+
 # -- the Twitch extension's feed --------------------------------------------- #
 
 def test_each_broadcaster_gets_only_its_own_channel(relay) -> None:

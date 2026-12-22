@@ -14,6 +14,7 @@
   'use strict';
 
   var TA = (window.TA = window.TA || {});
+  var UNAVAILABLE_MS = 15000;
 
   function base() {
     if (TA.CONFIG && TA.CONFIG.statsUrl) {
@@ -63,7 +64,14 @@
 
       var p = attempt(0).then(function (data) {
         delete self._inflight[riotId];
-        if (!data.unavailable) self._cache[riotId] = data;
+        self._cache[riotId] = data;
+        /* "No history" is remembered too, or the open card asks again the moment it is
+           drawn, hundreds of times a second. Only for a while: it may be there soon. */
+        if (data.unavailable) {
+          setTimeout(function () {
+            if (self._cache[riotId] === data) delete self._cache[riotId];
+          }, UNAVAILABLE_MS);
+        }
         return data;
       }).catch(function (err) {
         delete self._inflight[riotId];
