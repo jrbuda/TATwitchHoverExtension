@@ -31,6 +31,15 @@
     return base() + path + query;
   }
 
+  /* What get() and teams() answer when the service is still reading this game. Never
+     cached, so asking again works. */
+  var LOADING = { loading: true };
+
+  function again(attempt, n) {
+    return new Promise(function (resolve) { setTimeout(resolve, 1200); })
+      .then(function () { return n < 8 ? attempt(n + 1) : LOADING; });
+  }
+
   TA.stats = {
     _cache: {},
     _inflight: {},
@@ -40,6 +49,42 @@
     _h2hInflight: {},
     _match: {},
     _matchInflight: {},
+    _playing: {},      /* riotId -> championName in the game on screen */
+    _roster: null,     /* { blue: [riotId, ...], red: [...] }, sorted, same game */
+
+    /* The game on screen changed. Whatever is cached or on its way is about the last
+       one: the same player may be on another champion, or the other side. */
+    setPlayers: function (players) {
+      var playing = {};
+      var roster = { blue: [], red: [] };
+      Object.keys(players || {}).forEach(function (slot) {
+        var player = players[slot] || {};
+        if (!player.displayName) return;
+        playing[player.displayName] = player.championName;
+        roster[slot.split('-')[0]].push(player.displayName);
+      });
+      roster.blue.sort();
+      roster.red.sort();
+      this._playing = playing;
+      this._roster = roster;
+      this._cache = {};
+      this._inflight = {};
+      this._teams = null;
+      this._teamsInflight = null;
+    },
+
+    /* The service answers with the last game until it has read the new one. A service
+       that does not say which game it means is believed. */
+    _isOld: function (data) {
+      if (data.playing !== undefined && this._playing[data.riotId] !== undefined) {
+        return data.playing !== this._playing[data.riotId];
+      }
+      if (data.roster && this._roster) {
+        return JSON.stringify([data.roster.blue, data.roster.red]) !==
+          JSON.stringify([this._roster.blue, this._roster.red]);
+      }
+      return false;
+    },
 
     /* Synchronous peek, so a card can render immediately on re-hover. */
     cached: function (riotId) {
@@ -61,18 +106,18 @@
 
       function attempt(n) {
         return fetch(url, { cache: 'no-store' }).then(function (r) {
-          if (r.status === 202 && n < 8) {
-            return new Promise(function (resolve) { setTimeout(resolve, 1200); })
-              .then(function () { return attempt(n + 1); });
-          }
           if (r.status === 404) return { unavailable: true };
           if (!r.ok) throw new Error('stats HTTP ' + r.status);
-          return r.json();
+          return r.status === 202 ? LOADING : r.json();
+        }).then(function (data) {
+          return data === LOADING || self._isOld(data) ? again(attempt, n) : data;
         });
       }
 
       var p = attempt(0).then(function (data) {
+        if (self._inflight[riotId] !== p) return LOADING;   /* another game by now */
         delete self._inflight[riotId];
+        if (data === LOADING) return data;
         self._cache[riotId] = data;
         /* "No history" is remembered too, or the open card asks again the moment it is
            drawn, hundreds of times a second. Only for a while: it may be there soon. */
@@ -83,7 +128,7 @@
         }
         return data;
       }).catch(function (err) {
-        delete self._inflight[riotId];
+        if (self._inflight[riotId] === p) delete self._inflight[riotId];
         throw err;
       });
 
@@ -106,21 +151,20 @@
 
       function attempt(n) {
         return fetch(url, { cache: 'no-store' }).then(function (r) {
-          if (r.status === 202 && n < 8) {
-            return new Promise(function (resolve) { setTimeout(resolve, 1200); })
-              .then(function () { return attempt(n + 1); });
-          }
           if (!r.ok) throw new Error('teams HTTP ' + r.status);
-          return r.json();
+          return r.status === 202 ? LOADING : r.json();
+        }).then(function (data) {
+          return data === LOADING || self._isOld(data) ? again(attempt, n) : data;
         });
       }
 
       var p = attempt(0).then(function (data) {
-        delete self._teamsInflight;
-        self._teams = data;
+        if (self._teamsInflight !== p) return LOADING;   /* another game by now */
+        self._teamsInflight = null;
+        if (data !== LOADING) self._teams = data;
         return data;
       }).catch(function (err) {
-        delete self._teamsInflight;
+        if (self._teamsInflight === p) self._teamsInflight = null;
         throw err;
       });
 
