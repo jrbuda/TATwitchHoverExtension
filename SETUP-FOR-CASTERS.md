@@ -78,15 +78,17 @@ shortcut with those arguments baked in. In the repo, `Publish Overlay.bat` reads
 `relay\relay-token.txt` and starts the published bridge; `Start Overlay.bat` is the local/OBS
 launcher and does not publish.
 Leave the app running for the whole cast — the publish doubles as a heartbeat, and the
-extension shows its honest "no live data" banner about 15 seconds after it stops.
+extension switches to its labelled last-match state about 15 seconds after it stops.
 
 ---
 
 ## If something looks wrong
 
-**A red bar across the top says "Live match data unavailable"**
+**A gold bar across the top says "Waiting on the game to start — showing the last match"**
 
-The app can't see the game. It's still showing something, but the champions are placeholders.
+The app can't see a current game. The card is showing the previous game and is labelled
+**Last match**; hover it and the data will say so. If there has never been a game, hovering
+shows a small "Waiting on the game to start…" card instead.
 
 - Is the app window still open?
 - Are you actually spectating? The app only sees the game during a live game, not in the
@@ -110,7 +112,8 @@ Tell whoever maintains this — that's a bug worth fixing, not something to work
 ## What it does and doesn't do
 
 **Does:** reads the game you're spectating and shows which champion and which player is in
-each slot, with abilities and stats on hover.
+each slot, with live KDA/CS/level, tournament record, ranked standing, champion pool and recent
+games on hover.
 
 **Doesn't:** touch the game or your account. It only *reads*. It never joins a lobby, never
 picks anything, never sends anything to Riot.

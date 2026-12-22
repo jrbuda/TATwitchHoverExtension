@@ -3,13 +3,17 @@
 Copy-ready values for the Extension Manager. Keep this in sync with the actual
 build; the legal pages are served at the URLs below.
 
+> **Read [TWITCH-PRESUBMIT.md](TWITCH-PRESUBMIT.md) first.** Abilities are
+> intentionally de-scoped from v1 — do not re-add them. The no-live-data
+> fallback is fixed, and the screenshots still need a re-capture.
+
 ## Basics
 
 | Field | Value |
 |---|---|
 | Name | `The Archives — Champion Hover` |
 | Type | Video – Fullscreen |
-| Summary | `Hover a champion portrait on The Archives broadcast for abilities and live player stats.` |
+| Summary | `Hover a champion portrait on The Archives broadcast for live player stats and tournament history.` |
 | General Category | Extension for Games |
 | Game Category | League of Legends |
 | Request Identity Link | No |
@@ -21,13 +25,14 @@ build; the legal pages are served at the URLs below.
 | Config Path | `config.html` |
 | Privacy Policy URL | `https://overlay.budaslounge.com/legal/privacy.html` |
 | EULA / ToS URL | `https://overlay.budaslounge.com/legal/terms.html` |
+| Support Email | set in the Twitch console |
 
 ## Description
 
 > The Archives Champion Hover adds a hover layer to The Archives' League of Legends
 > broadcast. Hover a champion portrait down the left or right edge to see the
-> champion's abilities, the player's ranked standing, their record on that
-> champion, recent games, and their current tournament/team record. Hover the
+> player's live KDA, CS and level, plus their tournament record, ranked standing,
+> record on that champion, SoloQ champion pool and last ten games. Hover the
 > team-logo zones at the top for the team's tournament standing and roster. The
 > card is a tooltip: it does not block the Twitch player controls.
 >
@@ -56,8 +61,25 @@ our overlay host.
 
 ## Walkthrough guide (for reviewers)
 
-> Activate the extension on a live channel. Hover any champion portrait on the
-> left or right edge of the video. A card opens beside the portrait.
+> Backend / source / game requirements: human-readable vanilla JavaScript, no
+> build step and no obfuscation. No viewer account, identity link or chat
+> permission. Viewer-side origins are `https://overlay.budaslounge.com` and
+> `https://ddragon.leagueoflegends.com`; team logos are proxied by the overlay
+> host. Live match data depends on a broadcaster-side Python bridge that
+> publishes to the relay; viewers never run it. A live game is required for real
+> data, so the review channel will be live and publishing during the stated
+> window.
+>
+> Change log — v1.0.0 (first release):
+> - Five-tab champion hover card: Tournament, Champion, All, SoloQ, History.
+> - Live KDA/CS/level line from Riot's Live Client Data API.
+> - Team cards on the two top gold logo zones.
+> - Last-match fallback and a waiting state when no caster is publishing.
+>
+> Testing steps: open the review channel while live; accept the pre-release
+> disclosure if shown; hover any of the ten portraits down the left or right
+> edge; click through the tabs; hover either gold team-logo zone at the top;
+> confirm play/pause, volume and fullscreen still work.
 >
 > The card opens on Tournament: the player's current team, tournament record,
 > KDA/CS/KP/damage and team standing. The other tabs are Champion (season record
@@ -67,10 +89,11 @@ our overlay host.
 > Hover the two gold team-logo zones at the very top of the frame for a team
 > card with seed, record, team stats and the starting roster.
 >
-> Data without a live game: the extension shows a demo roster with a red
-> "Live match data unavailable" banner. That is the designed fallback, not an
-> error. A live review channel with the caster bridge running will show real
-> data; the bridge is a broadcaster-side tool and is not downloaded by viewers.
+> Data without a live game: the relay keeps the last connected roster and the
+> extension labels it "Last match" with a gold "Waiting on the game to start"
+> banner. With no previous roster it shows a compact waiting card. That is the
+> designed fallback, not an error. The bridge is a broadcaster-side tool and is
+> not downloaded by viewers.
 >
 > Reviewer availability for live data: <fill in, 9am–5pm PT>.
 
@@ -83,10 +106,11 @@ our overlay host.
 
 ## Review assets
 
-- Logo 100×100: `brand/twitch-logo-100.png`
-- Taskbar 24×24: `brand/twitch-taskbar-24.png`
+- Logo 100×100: `brand/twitch-logo-100-opaque.png` (opaque variant)
+- Taskbar 24×24: `brand/twitch-taskbar-24-opaque.png` (opaque variant)
 - Discovery 300×200: `brand/twitch-discovery-300x200.png`
-- Screenshot 1024×768: `brand/twitch-screenshot-1024x768.png` and the close-up
+- Screenshot 1024×768: **re-capture** — the current files predate the tabbed
+  card and show a UI that no longer exists. See `TWITCH-PRESUBMIT.md`.
 
 ## Before submitting
 
@@ -95,3 +119,7 @@ our overlay host.
 3. Run Local Test and Hosted Test on the real channel.
 4. Check the extension description does not imply Twitch or Riot endorsement.
 5. Keep the review channel live during the review window where possible.
+6. Fill in the reviewer availability with specific dates/times when the channel
+   is live and the bridge is publishing.
+7. Confirm the Support Email is set and the Author Email verification link was
+   clicked.

@@ -53,7 +53,22 @@ Operational notes:
   During Hosted Test that beacon may be blocked by Twitch's CSP — console noise, not a
   functional problem.
 - Redeploy the code with `rsync`/`scp` to `/opt/the-archives/`, then
-  `sudo systemctl restart the-archives-relay`.
+  `sudo systemctl restart the-archives-relay`. Copy the whole `relay/` folder, never
+  `relay.py` alone.
+
+### Updating to the per-channel relay
+
+The relay installed before PR #3 was one file without dependencies. The current one also needs:
+
+1. `hubauth.py` and `audit.py` next to `relay.py`, and the packages in
+   `relay/requirements.txt` for the Python that runs it.
+2. The hub running: the relay gets its channel list and the keys for checking casters' tokens
+   from it.
+3. `TA_BROADCASTERS=<twitch id>:<channel>,...` in the service's environment. Without it the
+   extension gets no data on any channel.
+4. A folder it can write its audit log to: `LogsDirectory=the-archives-relay` in the unit.
+
+Upload the new extension zip before updating the relay.
 
 ---
 
@@ -63,7 +78,7 @@ Copy the `relay/` folder and the `app/` folder to the server:
 
 ```
 /opt/the-archives/
-  relay/relay.py
+  relay/                <- the whole folder
   app/                 <- extension assets, served for Twitch Hosted Test
 ```
 
@@ -158,8 +173,9 @@ python bridge.py --publish https://overlay.example.com/api/publish \
 
 `Start Overlay.bat` forwards its arguments, so a caster can have a shortcut with these baked
 in. Republishing every 5 s doubles as a heartbeat: if the caster's machine dies or the app is
-closed, the relay marks the channel disconnected within 15 s and viewers see the honest
-fallback instead of frozen data.
+closed, the relay marks the channel disconnected within 15 s. It keeps the last connected
+roster and serves it with `lastMatch: true`, so viewers see a clearly labelled last match
+instead of frozen "live" data or an empty overlay.
 
 ---
 

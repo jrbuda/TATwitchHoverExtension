@@ -26,7 +26,7 @@ It prints the URLs. Leave it running.
 In OBS:
 
 1. Add a **Browser Source** to the scene you use for casting.
-2. URL: `http://127.0.0.1:8770/app/overlay.html?source=ddragon`
+2. URL: `http://127.0.0.1:8770/app/overlay.html?source=ddragon&match=mock`
 3. Width `1920`, Height `1080`, position `0, 0`.
 4. Leave **Custom CSS** at its default (it already forces a transparent background).
 5. **Click "Interact" on the source before hovering.** OBS does not forward mouse events
@@ -38,13 +38,18 @@ Hover each of the ten champion portraits.
 
 ### Expected
 
-A dark card appears beside the portrait with the champion's name, title, role tags, five
-ability icons with names, and four stats. It should match the champion actually in that slot.
+A dark card appears beside the portrait with the champion's name, title, role tags and the
+Tournament/Champion/All/SoloQ/History tabs. With a live bridge it also shows the player's
+KDA/CS/level; with `match=mock` and no live player it shows "No live player data for this
+slot" — that is expected. It should match the champion actually in that slot.
 
 ### Send me
 
 - A screenshot of the whole OBS window with a card open.
 - If a card shows an error instead, the exact text. Red text means a data fetch failed.
+
+`match=mock` keeps the demo roster while `serve.py` is the static server (it has no
+`/api/state`). If you are running `bridge.py` against a real game, omit it.
 
 > **If the cards are all correct**, jump to B.
 > **If a card says "Loading…" forever or shows an error**, open the same URL in Chrome
@@ -105,9 +110,13 @@ the largest operational risk in the whole plan.
 
 ## Test C — Twitch Local Test
 
-**Question:** the two things that cannot be tested outside Twitch —
-**(1)** must viewers opt in to overlay extensions, and **(2)** do hit areas in the outer few
-percent of the video receive mouse events without eating clicks meant for the player controls?
+**Resolved:** Twitch's Extensions Manager Access tab states that test disclosures "will
+disappear once the extension is released." No viewer opt-in remains after release, including
+Invite Only. No separate channel test is needed for this.
+
+**Pointer events are done.** The owner tested every hotspot on a live channel, including
+red-3..red-5 and both top team zones; all work and the player controls still work. Do not
+re-test this unless the hotspot map or HUD assumptions change.
 
 ### Effort warning
 
@@ -116,19 +125,14 @@ served over **HTTPS** — a Local Test version still requires a Testing Base URI
 either a tunnel (cloudflared/ngrok) or a self-signed cert. Budget an hour, and it is worth
 doing together rather than solo.
 
-### What the docs already answer (checked 2026-11-30)
+### What the docs already answer (checked 2026-11-30, pointer events verified 2026-12-10)
 
-- **Opt-in: there isn't one for viewers.** The channel owner activates the extension, and
+- **No viewer opt-in for a released overlay.** The channel owner activates the extension, and
   Twitch Help says extensions in the video player "can be minimized but not disabled by a
-  viewer". Assume the audience sees it by default once activated. Still confirm with a
-  logged-out viewer and on mobile, where overlays may not render at all.
-- **Player controls sit on top, not underneath.** Twitch's design guide states a video-overlay
-  extension "will be rendered below all our video-player controls". So our hotspots cannot
-  swallow a click meant for the player — the risk is the opposite: player UI covering a
-  hotspot. Their safe-zone diagram marks the top bar, bottom bar and a right-side column as
-  conflict areas. Our left column (`x 0–5.9%`, `y 11.6–56.6%`) clears all of them; the right
-  column (`x 94.1–100%`) overlaps the right strip for **red-3 to red-5**. Test those first,
-  and test in theatre, normal and embed layouts.
+  viewer". The Extensions Manager Access tab states test disclosures disappear once the
+  extension is released.
+- **Player controls sit on top.** Verified on a real channel: the overlay renders below the
+  controls, and all hotspots, including red-3..red-5, receive hover.
 
 ### Console fields that are not optional (policy)
 
@@ -164,15 +168,14 @@ want to test local, un-deployed code.
 
 ### Before you spend the hour
 
-Let me research whether overlay opt-in is documented. If Twitch documents it clearly, test C
-shrinks to just the pointer-events question, which is a much smaller ask. **Say the word and
-I will go look before you book the time.**
+Pointer events are already verified. This test is now only about the pre-release disclosure and
+whether it survives an Invite Only release.
 
 ### Send me
 
-Whatever you see: whether the hover works for a normal viewer, whether the extension is
-visible at all without enabling anything, and whether clicking near the video edges still
-controls the player.
+Whether a normal viewer sees a disclosure before the overlay works, what it looks like, and
+whether it is still shown after approval/release on the Invite Only build. Pointer events and
+player controls are already verified.
 
 ---
 
