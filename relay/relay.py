@@ -59,6 +59,10 @@ STALE_AFTER_SECONDS = 15.0
 
 PUBLISHES_PER_MINUTE = 30  # per channel; casters publish every 5 s
 
+# The game client renames a transformed champion. He is still the same pick: Data Dragon
+# has no "Mega Gnar", and a changed name reads as a new match to the stats service.
+CHAMPION_FORMS = {"Mega Gnar": "Gnar"}
+
 
 # ---------------------------------------------------------------------------- #
 # State
@@ -67,6 +71,16 @@ PUBLISHES_PER_MINUTE = 30  # per channel; casters publish every 5 s
 def make_etag(channel: str, body: str) -> str:
     digest = hashlib.sha256(f"{channel}\n{body}".encode("utf-8")).hexdigest()
     return f'"{digest[:24]}"'
+
+
+def name_the_pick(payload: dict) -> None:
+    """Replaces the name of a transformation by the champion's own, in place."""
+    for side in ("blue", "red"):
+        players = payload.get(side)
+        for player in players if isinstance(players, list) else []:
+            name = player.get("championName") if isinstance(player, dict) else None
+            if isinstance(name, str):
+                player["championName"] = CHAMPION_FORMS.get(name, name)
 
 
 def roster_of(payload: dict) -> tuple:
@@ -90,6 +104,7 @@ class Store:
 
     def publish(self, channel: str, payload: dict) -> bool:
         """Returns whether the channel's roster changed."""
+        name_the_pick(payload)
         body = json.dumps(payload, separators=(",", ":"), sort_keys=True)
         roster = roster_of(payload)
         live = bool(payload.get("connected"))
