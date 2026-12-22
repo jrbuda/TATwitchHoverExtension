@@ -702,8 +702,15 @@ def _relay_state(channel: str) -> dict | None:
         return None
 
 
+def _side(player: dict) -> str:
+    return str(player.get("slot") or "").split("-", 1)[0]
+
+
 def _signature(players: list) -> str:
-    key = sorted(f"{p.get('displayName')}|{p.get('championName')}" for p in players)
+    # With the side: teams that swap sides are a new match for the team cards.
+    key = sorted(
+        f"{_side(p)}|{p.get('displayName')}|{p.get('championName')}" for p in players
+    )
     return hashlib.sha1("\n".join(key).encode("utf-8")).hexdigest()[:16]
 
 
@@ -730,10 +737,12 @@ def _warm(live: Live, roster: list, signature: str, retry: bool = False) -> None
         riot_id = player["displayName"]
         champ = by_name.get(_norm(player.get("championName") or "")) or {}
         try:
-            return riot_id, _player_stats(live, riot_id, champ.get("key"))
+            stats = _player_stats(live, riot_id, champ.get("key"))
         except Exception as exc:  # noqa: BLE001
             log(f"! {live.channel}: {riot_id} failed: {type(exc).__name__}: {exc}")
-            return riot_id, {"riotId": riot_id, "error": type(exc).__name__}
+            stats = {"riotId": riot_id, "error": type(exc).__name__}
+        # The roster's own spelling, so the overlay can tell which game this is for.
+        return riot_id, {**stats, "playing": player.get("championName")}
 
     started = time.time()
     with live.lock:
@@ -1015,7 +1024,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 teams = {}
             if not teams and warming:
                 return self._send(202, {"status": "loading", "teams": {}})
-            return self._send(200, {"ok": True, "teams": teams})
+            # Whose teams these are: until a new match is warm, still the last one's.
+            sides = {side: sorted(p["displayName"] for p in roster if _side(p) == side)
+                     for side in ("blue", "red")}
+            return self._send(200, {"ok": True, "teams": teams, "roster": sides})
 
         if path == "/stats/icon":
             team = (query.get("team") or [""])[0]

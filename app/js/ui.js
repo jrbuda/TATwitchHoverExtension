@@ -226,6 +226,7 @@
         placeTeamCard(side);
         TA.stats.teams().then(function (data) {
           if (card.getAttribute('data-team') !== side) return;
+          if (data.loading) { showTeam(side); return; }
           var team = (data.teams || {})[side];
           if (!team) {
             card.innerHTML = '<div class="ta-card__msg">No tournament team for this side.</div>';
@@ -454,8 +455,7 @@
           }).join('|');
           if (matchKey !== lastMatchKey) {
             lastMatchKey = matchKey;
-            TA.stats._teams = null;
-            TA.stats._teamsInflight = null;
+            TA.stats.setPlayers(state.players);
           }
 
           var openSlot = card.getAttribute('data-slot');

@@ -226,6 +226,29 @@ def test_a_running_season_survives_the_other_channels_new_match(world) -> None:
                       for p in sun["players"].values()))
 
 
+def test_an_answer_says_which_game_it_is_for(world) -> None:
+    def seen() -> tuple:
+        player = get(world, f"/stats/player?channel={A}&riotId=Redblue1%23NA1")[1]
+        return player["playing"], get(world, f"/stats/teams?channel={A}")[1]["roster"]
+
+    first = game("Red")
+    sides = {side: sorted(p["displayName"] for p in first[side]) for side in ("blue", "red")}
+    world.unknown = {"Redblue1"}  # a failed lookup says it too
+    warm(world, a=first)
+    assert seen() == ("Ahri", sides)
+
+    world.gates = {"Red": threading.Event()}
+    swapped = {**first, "blue": [{**p, "slot": f"blue-{n}"} for n, p in enumerate(first["red"])],
+               "red": [{**p, "slot": f"red-{n}"} for n, p in enumerate(first["blue"])]}
+    riot_stats.CHANNELS[A].store["lastWarm"] = 0
+    world.relay[A] = swapped  # the same players and champions, on the other side
+    look()
+    assert riot_stats.CHANNELS[A].store["warming"] is True
+    assert seen() == ("Ahri", sides)  # still the last game's
+    world.gates["Red"].set()
+    until(lambda: seen() == ("Ahri", {"blue": sides["red"], "red": sides["blue"]}))
+
+
 def test_a_retry_touches_only_its_own_channel(world) -> None:
     world.unknown = {"Redblue1"}
     warm(world, a=game("Red"), b=game("Sun"))
