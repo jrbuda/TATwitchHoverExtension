@@ -9,6 +9,8 @@
      source=ddragon|stub|group   which champion-data source to use
      api=<base url>              base URL for the group source
      bridge=<base url>           where the live bridge lives (default: same origin)
+     channel=<name>              which channel to show, when bridge= is the public relay;
+                                 ignored on Twitch, where it is the channel being watched
      champs=a,b,c,d,e,f,g,h,i,j  blue 1-5 then red 1-5
      debug=1                     show hotspot outlines
      slot=blue-2                 pin one card open
@@ -107,6 +109,7 @@
     if (!live) return;
 
     if (q.bridge) live.apiBase = String(q.bridge).replace(/\/+$/, '');
+    if (q.channel) live.channel = String(q.channel);
 
     var failures = 0;
     var resolvedNames = {};   /* display name -> Data Dragon id */
@@ -189,7 +192,12 @@
 
     if (mode === 'live') startLive(q, ui, state);
 
-    TA.twitch.init({});
+    TA.twitch.init({
+      authorized: function () {
+        /* Only now is the channel known. */
+        if (mode === 'live' && TA.twitch.onTwitch) TA.matchSources.live.refresh();
+      }
+    });
 
     TA.twitch.onVisibilityChanged(function (visible) {
       stage.style.display = visible === false ? 'none' : '';

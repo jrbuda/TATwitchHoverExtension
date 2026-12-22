@@ -23,6 +23,7 @@ Environment:
     TA_HUB_ISSUER          default https://lca.budaslounge.com/hub   exact `iss`
     TA_RELAY_LEGACY_TOKEN  default 1; 0 refuses the old shared token
     TA_AUDIT_DIR           default /var/log/the-archives-relay/audit
+    TA_BROADCASTERS        Twitch broadcaster ids and their channels: <id>:<channel>,...
 
 Usage:
     python relay.py --port 8080
@@ -227,6 +228,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     channels: Channels
     limit: RateLimit
     audit: AuditLog
+    broadcasters: dict[str, str] = {}  # Twitch broadcaster id -> channel
     # Off unless --static names a folder. This script's own folder holds the token file.
     serves_files = False
 
@@ -257,6 +259,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                    {"ok": False, "error": refused.code, "detail": refused.detail},
                    refused.headers)
 
+    def _state_channel(self, query: str) -> str:
+        """Whose state to serve: the extension names a broadcaster, OBS a channel."""
+        wanted = urllib.parse.parse_qs(query, keep_blank_values=True).get("broadcaster")
+        if wanted is None:
+            return self._channel(query)
+        channel = self.broadcasters.get(wanted[0])
+        if channel is None or channel not in self.channels:
+            raise Refused(404, "not_found", "There is no channel for that broadcaster.")
+        return channel
+
     def _channel(self, query: str) -> str:
         """The channel the request names, exactly as the hub spells it, or raises Refused."""
         channel = (urllib.parse.parse_qs(query).get("channel") or [""])[0]
@@ -285,7 +297,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
         if path == "/api/state":
             try:
-                channel = self._channel(parsed.query)
+                channel = self._state_channel(parsed.query)
             except Refused as refused:
                 return self._refuse(refused)
             body, etag = self.store.connected_body(channel)
@@ -420,6 +432,19 @@ def load_token(explicit: str | None, path: str) -> str:
     return generated
 
 
+def parse_broadcasters(text: str) -> dict[str, str]:
+    """`<id>:<channel>,<id>:<channel>`. A mistake stops the relay instead of hiding a feed."""
+    found: dict[str, str] = {}
+    for entry in filter(None, (part.strip() for part in text.split(","))):
+        broadcaster, _, channel = (part.strip() for part in entry.partition(":"))
+        if not (broadcaster.isascii() and broadcaster.isdigit() and channel):
+            raise SystemExit(f"TA_BROADCASTERS: {entry!r} is not <broadcaster id>:<channel>")
+        if broadcaster in found:
+            raise SystemExit(f"TA_BROADCASTERS: {broadcaster} is there twice")
+        found[broadcaster] = channel
+    return found
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="The Archives broadcast relay")
     parser.add_argument("--port", type=int, default=8080)
@@ -446,6 +471,7 @@ def main() -> None:
     Handler.limit = RateLimit()
     Handler.audit = AuditLog(
         os.environ.get("TA_AUDIT_DIR", "/var/log/the-archives-relay/audit"))
+    Handler.broadcasters = parse_broadcasters(os.environ.get("TA_BROADCASTERS", ""))
     Handler.channels.start()
 
     Handler.serves_files = bool(args.static)
@@ -462,6 +488,8 @@ def main() -> None:
     print(f"  listening   : http://{args.host}:{args.port}")
     print(f"  publishing  : POST /api/publish?channel=<name>  (Bearer token)")
     print(f"  viewers     : GET  /api/state?channel=<name>")
+    print(f"  extension   : GET  /api/state?broadcaster=<id>  "
+          f"({len(Handler.broadcasters)} known)")
     print(f"  old token   : {'accepted' if legacy else 'refused'}")
     if args.static:
         print(f"  static root : {args.static}")
