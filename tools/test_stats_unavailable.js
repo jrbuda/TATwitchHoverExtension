@@ -12,6 +12,7 @@ global.fetch = async () => {
   asked++;
   return { ok: answer.status === 200, status: answer.status, json: async () => answer.body };
 };
+require('../app/js/live.js');
 require('../app/js/stats.js');
 const stats = global.TA.stats;
 
