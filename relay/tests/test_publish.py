@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import http.server
 import json
 import threading
@@ -257,6 +258,33 @@ def test_a_missing_channel_is_not_guessed(relay) -> None:
                          ids=["empty", "cut off", "list", "not text", "deep", "too big"])
 def test_bad_bodies(relay, body) -> None:
     refused(relay.publish(A, body, claim()), 400, "invalid_request")
+
+
+def test_files_are_served_only_from_a_named_folder(relay, tmp_path, monkeypatch) -> None:
+    folder = tmp_path / "relay"
+    folder.mkdir()
+    (folder / "relay-token.txt").write_text('"secret"')
+    monkeypatch.chdir(folder)  # where files would come from by default
+    for method in ("GET", "HEAD"):
+        assert relay.call(method, "/relay-token.txt")[0] == 404
+
+    class WithFiles(relay.handler):
+        serves_files = True
+
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "page.json").write_text('"hello"')
+    server, url = serve(functools.partial(WithFiles, directory=str(app)))
+    files = Relay(url, WithFiles, relay.audit_dir)
+    try:
+        assert files.call("GET", "/page.json")[2] == "hello"
+        for path in ("/relay-token.txt", "/../relay/relay-token.txt",
+                     "/%2e%2e/relay/relay-token.txt"):
+            with pytest.raises(json.JSONDecodeError):  # the standard HTML 404
+                files.call("GET", path)
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_other_routes_answer_in_the_same_shape(relay) -> None:

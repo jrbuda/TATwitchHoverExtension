@@ -227,6 +227,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     channels: Channels
     limit: RateLimit
     audit: AuditLog
+    # Off unless --static names a folder. This script's own folder holds the token file.
+    serves_files = False
 
     def _cors(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -309,7 +311,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if path in ("/", "/index.html"):
             return self._send(200, "text/html; charset=utf-8", STATUS_PAGE.encode("utf-8"))
 
+        if not self.serves_files:
+            return self._refuse(Refused(404, "not_found", "There is no such route."))
         return super().do_GET()
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        if not self.serves_files:
+            return self._refuse(Refused(404, "not_found", "There is no such route."))
+        return super().do_HEAD()
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urllib.parse.urlparse(self.path)
@@ -439,8 +448,8 @@ def main() -> None:
         os.environ.get("TA_AUDIT_DIR", "/var/log/the-archives-relay/audit"))
     Handler.channels.start()
 
-    directory = args.static or os.path.dirname(os.path.abspath(__file__))
-    handler = functools.partial(Handler, directory=directory)
+    Handler.serves_files = bool(args.static)
+    handler = functools.partial(Handler, directory=args.static)
 
     try:
         httpd = Server((args.host, args.port), handler)
@@ -455,7 +464,7 @@ def main() -> None:
     print(f"  viewers     : GET  /api/state?channel=<name>")
     print(f"  old token   : {'accepted' if legacy else 'refused'}")
     if args.static:
-        print(f"  static root : {directory}")
+        print(f"  static root : {args.static}")
     print()
     print("  Put a TLS reverse proxy (Caddy, nginx) in front of this -")
     print("  Twitch requires HTTPS. See RELAY.md.")
