@@ -14,6 +14,16 @@ caster's bridge POSTs match state here, and viewers GET it from here.
 Deliberately dumb: no database, no accounts, in-memory state with a TTL. If the
 process restarts, casters re-publish within a couple of seconds.
 
+Each Twitch channel is its own stream. Publishing to one takes a claim token from the
+hub that holds `overlay:<channel>`; see hubauth.py.
+
+Environment:
+    TA_HUB_JWKS_URL        default http://127.0.0.1:38060/hub/.well-known/jwks.json
+    TA_HUB_CHANNELS_URL    default http://127.0.0.1:38060/hub/channels
+    TA_HUB_ISSUER          default https://lca.budaslounge.com/hub   exact `iss`
+    TA_RELAY_LEGACY_TOKEN  default 1; 0 refuses the old shared token
+    TA_AUDIT_DIR           default /var/log/the-archives-relay/audit
+
 Usage:
     python relay.py --port 8080
     python relay.py --port 8080 --token SECRET --static ../app
@@ -22,10 +32,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import collections
 import functools
 import hashlib
 import http.server
 import json
+import math
 import os
 import secrets
 import socketserver
@@ -34,6 +46,9 @@ import threading
 import time
 import urllib.parse
 
+from audit import AuditLog
+from hubauth import Channels, HubAuth, HubKeys, Refused
+
 # A roster is ~1.5 KB. Anything wildly bigger is a mistake or abuse.
 MAX_PUBLISH_BYTES = 64 * 1024
 
@@ -41,10 +56,29 @@ MAX_PUBLISH_BYTES = 64 * 1024
 # than serving frozen data that looks live.
 STALE_AFTER_SECONDS = 15.0
 
+PUBLISHES_PER_MINUTE = 30  # per channel; casters publish every 5 s
+
 
 # ---------------------------------------------------------------------------- #
 # State
 # ---------------------------------------------------------------------------- #
+
+def make_etag(channel: str, body: str) -> str:
+    digest = hashlib.sha256(f"{channel}\n{body}".encode("utf-8")).hexdigest()
+    return f'"{digest[:24]}"'
+
+
+def roster_of(payload: dict) -> tuple:
+    """Who plays what. Kills, gold and the clock change on every publish; this does not."""
+    sides = []
+    for side in ("blue", "red"):
+        players = payload.get(side)
+        sides.append(tuple(
+            json.dumps([p.get("slot"), p.get("displayName"), p.get("championName")])
+            for p in (players if isinstance(players, list) else []) if isinstance(p, dict)
+        ))
+    return bool(payload.get("connected")), *sides
+
 
 class Store:
     """In-memory, one entry per channel."""
@@ -53,15 +87,19 @@ class Store:
         self._lock = threading.Lock()
         self._channels: dict[str, dict] = {}
 
-    def publish(self, channel: str, payload: dict) -> None:
+    def publish(self, channel: str, payload: dict) -> bool:
+        """Returns whether the channel's roster changed."""
         body = json.dumps(payload, separators=(",", ":"), sort_keys=True)
-        etag = '"' + hashlib.sha256(body.encode("utf-8")).hexdigest()[:24] + '"'
+        roster = roster_of(payload)
         with self._lock:
+            before = self._channels.get(channel)
             self._channels[channel] = {
                 "body": body,
-                "etag": etag,
+                "etag": make_etag(channel, body),
                 "received": time.time(),
+                "roster": roster,
             }
+        return before is None or before["roster"] != roster
 
     def get(self, channel: str) -> dict | None:
         """Returns the stored entry, or None if this channel has never published."""
@@ -89,7 +127,7 @@ class Store:
                 {"connected": False, "phase": "Disconnected", "blue": [], "red": []},
                 separators=(",", ":"), sort_keys=True,
             )
-            return body, '"empty"'
+            return body, make_etag(channel, body)
 
         if (time.time() - entry["received"]) > STALE_AFTER_SECONDS:
             stale = json.loads(entry["body"])
@@ -97,9 +135,31 @@ class Store:
             stale["phase"] = "Disconnected"
             stale["stale"] = True
             body = json.dumps(stale, separators=(",", ":"), sort_keys=True)
-            return body, '"stale"'
+            return body, make_etag(channel, body)
 
         return entry["body"], entry["etag"]
+
+
+class RateLimit:
+    """At most `limit` hits in any 60 seconds, counted per channel."""
+
+    def __init__(self, limit: int = PUBLISHES_PER_MINUTE, clock=time.monotonic) -> None:
+        self._limit = limit
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._hits: dict[str, collections.deque] = {}
+
+    def hit(self, channel: str) -> int:
+        """0 when allowed, else the seconds to wait."""
+        now = self._clock()
+        with self._lock:
+            hits = self._hits.setdefault(channel, collections.deque())
+            while hits and now - hits[0] >= 60:
+                hits.popleft()
+            if len(hits) >= self._limit:
+                return max(1, math.ceil(hits[0] + 60 - now))
+            hits.append(now)
+            return 0
 
 
 # ---------------------------------------------------------------------------- #
@@ -162,7 +222,13 @@ tick(); setInterval(tick, 2000);
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     store: Store
-    token: str
+    token: str | None  # the old shared token; None refuses it
+    auth: HubAuth
+    channels: Channels
+    limit: RateLimit
+    audit: AuditLog
+    # Off unless --static names a folder. This script's own folder holds the token file.
+    serves_files = False
 
     def _cors(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -186,6 +252,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self._send(status, "application/json; charset=utf-8",
                    json.dumps(payload).encode("utf-8"), extra)
 
+    def _refuse(self, refused: Refused) -> None:
+        self._json(refused.status,
+                   {"ok": False, "error": refused.code, "detail": refused.detail},
+                   refused.headers)
+
+    def _channel(self, query: str) -> str:
+        """The channel the request names, exactly as the hub spells it, or raises Refused."""
+        channel = (urllib.parse.parse_qs(query).get("channel") or [""])[0]
+        if not channel:
+            raise Refused(400, "invalid_request", "The channel parameter is missing.")
+        if channel not in self.channels:
+            raise Refused(404, "not_found", "There is no such channel.")
+        return channel
+
     def end_headers(self) -> None:
         # Static assets served from here must never be cached either - during
         # Hosted Test the extension assets are served from this host.
@@ -202,10 +282,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
-        query = urllib.parse.parse_qs(parsed.query)
-        channel = (query.get("channel") or ["default"])[0]
 
         if path == "/api/state":
+            try:
+                channel = self._channel(parsed.query)
+            except Refused as refused:
+                return self._refuse(refused)
             body, etag = self.store.connected_body(channel)
 
             # Cheap polling: a viewer whose copy is unchanged gets a 304 with no
@@ -229,41 +311,79 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if path in ("/", "/index.html"):
             return self._send(200, "text/html; charset=utf-8", STATUS_PAGE.encode("utf-8"))
 
+        if not self.serves_files:
+            return self._refuse(Refused(404, "not_found", "There is no such route."))
         return super().do_GET()
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        if not self.serves_files:
+            return self._refuse(Refused(404, "not_found", "There is no such route."))
+        return super().do_HEAD()
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urllib.parse.urlparse(self.path)
+        # Read before anything can be refused: closing with the body unread can cost the
+        # client the answer.
+        raw = self._read_body()
         if parsed.path != "/api/publish":
-            return self._json(404, {"error": "not found"})
+            return self._refuse(Refused(404, "not_found", "There is no such route."))
 
+        channel, via, claims = "", "lca", {}
+        try:
+            channel = self._channel(parsed.query)
+            via, claims = self._authorize(channel)
+            wait = self.limit.hit(channel)
+            if wait:
+                raise Refused(429, "rate_limited", "Too many publishes to this channel.",
+                              claims, {"Retry-After": str(wait)})
+            payload = self._payload(raw, claims)
+        except Refused as refused:
+            if not channel:  # as the client named it
+                named = urllib.parse.parse_qs(parsed.query).get("channel") or [""]
+                channel = named[0][:64]
+            self.audit.write(claims=refused.claims, via=via, channel=channel,
+                             result=refused.code, detail=refused.detail)
+            return self._refuse(refused)
+
+        if self.store.publish(channel, payload):
+            self.audit.write(claims=claims, via=via, channel=channel, result="ok",
+                             detail="roster changed")
+        return self._json(200, {"ok": True, "channel": channel})
+
+    def _authorize(self, channel: str) -> tuple[str, dict]:
+        """How the caller may publish to `channel`, and as whom, or raises Refused."""
         header = self.headers.get("Authorization", "")
-        supplied = header[7:] if header.lower().startswith("bearer ") else ""
-        # Constant-time compare so the token cannot be guessed byte by byte.
-        if not supplied or not secrets.compare_digest(supplied, self.token):
-            return self._json(401, {"error": "bad or missing token"})
+        supplied = header[7:].strip() if header.lower().startswith("bearer ") else ""
+        # Constant-time compare so the token cannot be guessed byte by byte. As bytes,
+        # because compare_digest raises on text outside ASCII.
+        if self.token and secrets.compare_digest(supplied.encode("utf-8"),
+                                                 self.token.encode("utf-8")):
+            return "legacy", {}
+        return "lca", self.auth.verify_claim(header, channel)
 
+    def _read_body(self) -> bytes | None:
+        """None when there is no body or its length is not acceptable."""
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
-            return self._json(400, {"error": "bad content length"})
-        if length <= 0 or length > MAX_PUBLISH_BYTES:
-            return self._json(413, {"error": f"body must be 1..{MAX_PUBLISH_BYTES} bytes"})
+            return None
+        if length <= 0:
+            return None
+        raw = self.rfile.read(min(length, 4 * MAX_PUBLISH_BYTES))
+        return raw if length <= MAX_PUBLISH_BYTES else None
 
-        raw = self.rfile.read(length)
+    @staticmethod
+    def _payload(raw: bytes | None, claims: dict) -> dict:
+        if raw is None:
+            detail = f"The body must be 1 to {MAX_PUBLISH_BYTES} bytes."
+            raise Refused(400, "invalid_request", detail, claims)
         try:
             payload = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            return self._json(400, {"error": f"invalid json: {exc}"})
+        except (ValueError, RecursionError):
+            raise Refused(400, "invalid_request", "The body is not JSON.", claims) from None
         if not isinstance(payload, dict):
-            return self._json(400, {"error": "body must be a JSON object"})
-
-        query = urllib.parse.parse_qs(parsed.query)
-        channel = (query.get("channel") or ["default"])[0]
-        # Keep the key boring: it ends up in a query string.
-        channel = "".join(ch for ch in channel if ch.isalnum() or ch in "-_")[:64] or "default"
-
-        self.store.publish(channel, payload)
-        return self._json(200, {"ok": True, "channel": channel})
+            raise Refused(400, "invalid_request", "The body must be a JSON object.", claims)
+        return payload
 
     def log_message(self, fmt: str, *args) -> None:
         if "/api/state" in (fmt % args):
@@ -313,13 +433,23 @@ def main() -> None:
                                          "folder, for Twitch Hosted Test)")
     args = parser.parse_args()
 
-    token = load_token(args.token, args.token_file)
+    legacy = os.environ.get("TA_RELAY_LEGACY_TOKEN", "1").strip() != "0"
+    hub = "http://127.0.0.1:38060/hub"
 
     Handler.store = Store()
-    Handler.token = token
+    Handler.token = load_token(args.token, args.token_file) if legacy else None
+    Handler.auth = HubAuth(
+        HubKeys(os.environ.get("TA_HUB_JWKS_URL", f"{hub}/.well-known/jwks.json")),
+        os.environ.get("TA_HUB_ISSUER", "https://lca.budaslounge.com/hub"),
+    )
+    Handler.channels = Channels(os.environ.get("TA_HUB_CHANNELS_URL", f"{hub}/channels"))
+    Handler.limit = RateLimit()
+    Handler.audit = AuditLog(
+        os.environ.get("TA_AUDIT_DIR", "/var/log/the-archives-relay/audit"))
+    Handler.channels.start()
 
-    directory = args.static or os.path.dirname(os.path.abspath(__file__))
-    handler = functools.partial(Handler, directory=directory)
+    Handler.serves_files = bool(args.static)
+    handler = functools.partial(Handler, directory=args.static)
 
     try:
         httpd = Server((args.host, args.port), handler)
@@ -332,8 +462,9 @@ def main() -> None:
     print(f"  listening   : http://{args.host}:{args.port}")
     print(f"  publishing  : POST /api/publish?channel=<name>  (Bearer token)")
     print(f"  viewers     : GET  /api/state?channel=<name>")
+    print(f"  old token   : {'accepted' if legacy else 'refused'}")
     if args.static:
-        print(f"  static root : {directory}")
+        print(f"  static root : {args.static}")
     print()
     print("  Put a TLS reverse proxy (Caddy, nginx) in front of this -")
     print("  Twitch requires HTTPS. See RELAY.md.")
