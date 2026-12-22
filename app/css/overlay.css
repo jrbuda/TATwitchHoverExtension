@@ -211,6 +211,12 @@ html, body {
   z-index: 20;
 }
 
+.ta-banner--wait {
+  background: rgba(61, 48, 20, .94);
+  border-color: #c8aa6e;
+  color: #f0e6d2;
+}
+
 .ta-card__roles {
   margin-left: auto;
   display: flex;
@@ -227,6 +233,11 @@ html, body {
   border-radius: 3px;
   color: #c8aa6e;
   white-space: nowrap;
+}
+
+.ta-card__role--stale {
+  background: rgba(200, 170, 110, .16);
+  color: #c8aa6e;
 }
 
 /* ------------------------------------------------------------- abilities --- */

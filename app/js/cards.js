@@ -82,6 +82,9 @@
     var roles = (champ.roles || []).slice(0, 2).map(function (r) {
       return '<span class="ta-card__role">' + esc(r) + '</span>';
     }).join('');
+    if (ctx.stale) {
+      roles = '<span class="ta-card__role ta-card__role--stale">Last match</span>' + roles;
+    }
 
     return '<div class="ta-card__head">' + portrait +
       '<div class="ta-card__names">' +
@@ -705,12 +708,20 @@
         champ: ctx.champ,
         player: ctx.player,
         view: view || 'tournament',
-        stats: viewData(ctx.stats, view || 'tournament', ctx.champ)
+        stats: viewData(ctx.stats, view || 'tournament', ctx.champ),
+        stale: !!ctx.stale,
+        waiting: !!ctx.waiting
       };
+
+      if (ctx.waiting) {
+        return '<div class="ta-card__msg ta-card__msg--wait">Waiting on the game to start\u2026</div>';
+      }
 
       var body;
       if (!ctx.stats) {
-        body = '<div class="ta-card__msg">Loading player history\u2026</div>';
+        body = ctx.player
+          ? '<div class="ta-card__msg">Loading player history\u2026</div>'
+          : '<div class="ta-card__msg">No live player data for this slot.</div>';
       } else if (ctx.stats.unavailable) {
         body = '<div class="ta-card__msg">No Riot history available for this player</div>';
       } else if (ctx.stats.error) {
