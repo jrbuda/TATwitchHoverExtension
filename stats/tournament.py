@@ -99,7 +99,8 @@ def _memberships() -> dict:
     tournaments = _tournaments()
     result: dict[str, list] = {}
     by_puuid: dict[str, list] = {}
-    _CACHE["team_rosters"] = {}
+    # Swapped in below when complete: another channel may be reading the old one.
+    team_rosters: dict = {}
 
     def fetch_one(t: dict):
         tid = int(t["tournament_id"])
@@ -116,7 +117,7 @@ def _memberships() -> dict:
         for team, players in (data.get("rosters") or {}).items():
             roles = (data.get("roles") or {}).get(team) or {}
             mains = set((data.get("mains") or {}).get(team) or [])
-            _CACHE["team_rosters"][(tid, team)] = [
+            team_rosters[(tid, team)] = [
                 {
                     "puuid": p.get("puuid"),
                     "gameName": p.get("gameName"),
@@ -143,6 +144,7 @@ def _memberships() -> dict:
                         "role": roles.get(player.get("puuid")),
                         "puuid": player.get("puuid"),
                     })
+    _CACHE["team_rosters"] = team_rosters
     _CACHE["memberships"] = result
     _CACHE["memberships_puuid"] = by_puuid
     _CACHE["rosters_at"] = now

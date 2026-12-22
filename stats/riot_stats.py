@@ -4,19 +4,25 @@ Why this is a separate process:
 
   The relay is deliberately dumb: it accepts and serves the roster. Riot calls
   are slow, rate-limited and cached per match, so they live here. This service
-  watches the relay's roster, and when a new match appears it warms a cache for
-  all ten players once. Hover requests then read memory and never wait on Riot.
+  watches the relay's roster on every channel, and when a new match appears it
+  warms that channel's cache for all ten players once. Hover requests then read
+  memory and never wait on Riot.
 
   Public surface (proxied by Apache under https://<relay-host>/stats/):
     GET /stats/health
-    GET /stats/match
-    GET /stats/player?riotId=Name%23TAG
+    GET /stats/match?channel=<name>
+    GET /stats/player?channel=<name>&riotId=Name%23TAG
+    GET /stats/teams?channel=<name>
+  The Twitch extension sends broadcaster=<Twitch id> instead of channel.
 
 Environment:
     RIOT_API_KEY       required, server-side only
     RIOT_PLATFORM      default na1
     RIOT_REGION        default americas
-    RELAY_STATE_URL    default http://127.0.0.1:38040/api/state?channel=default
+    RELAY_URL          default http://127.0.0.1:38040
+    TA_HUB_CHANNELS_URL  default http://127.0.0.1:38060/hub/channels
+    TA_BROADCASTERS    Twitch broadcaster ids and their channels: <id>:<channel>,...
+                       (the same value as the relay's)
     STATS_HOST         default 127.0.0.1
     STATS_PORT         default 38041
     MATCH_SAMPLE       default 20 recent Summoner's Rift games per player
@@ -44,9 +50,12 @@ import tournament
 RIOT_API_KEY = os.environ.get("RIOT_API_KEY", "").strip()
 PLATFORM = os.environ.get("RIOT_PLATFORM", "na1")
 REGION = os.environ.get("RIOT_REGION", "americas")
-RELAY_STATE_URL = os.environ.get(
-    "RELAY_STATE_URL", "http://127.0.0.1:38040/api/state?channel=default"
+RELAY_URL = os.environ.get("RELAY_URL", "http://127.0.0.1:38040").rstrip("/")
+HUB_CHANNELS_URL = os.environ.get(
+    "TA_HUB_CHANNELS_URL", "http://127.0.0.1:38060/hub/channels"
 )
+CHANNELS_EVERY = 300.0
+CHANNELS_RETRY = 10.0  # until the first good answer: without a list nothing is served
 HOST = os.environ.get("STATS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("STATS_PORT", "38041"))
 MATCH_SAMPLE = int(os.environ.get("MATCH_SAMPLE", "20"))
@@ -93,25 +102,33 @@ class RateLimiter:
 
 LIMITER = RateLimiter(RATE_CALLS, RATE_WINDOW)
 
-# Kept small on purpose: one match snapshot, replaced atomically.
-LOCK = threading.Lock()
-STORE: dict = {
-    "match": None,          # fingerprint
-    "players": {},          # riotId -> stats dict
-    "warming": False,
-    "retried": False,       # one retry pass after a failed lookup
-    "lastWarm": 0.0,
-    "warmAt": 0.0,          # when the roster warm itself finished
-    "updated": 0.0,
-    "error": None,
-    "gameTime": None,
-    "roster": [],
-}
+class Live:
+    """One channel's match and everything warmed for it. Channels share nothing but the
+    rate limiter and the champion names."""
+
+    def __init__(self, channel: str) -> None:
+        self.channel = channel
+        self.lock = threading.Lock()
+        # Kept small on purpose: one match snapshot, replaced atomically.
+        self.store: dict = {
+            "match": None,          # fingerprint
+            "players": {},          # riotId -> stats dict
+            "warming": False,
+            "retried": False,       # one retry pass after a failed lookup
+            "lastWarm": 0.0,
+            "warmAt": 0.0,          # when the roster warm itself finished
+            "updated": 0.0,
+            "error": None,
+            "gameTime": None,
+            "roster": [],
+        }
+        self.match_cache: dict = {}
+        self.pending_sig: str | None = None
+        self.pending_count = 0
+
 
 _DD_LOCK = threading.Lock()
 _DD_CACHE: dict = {"at": 0.0, "by_name": {}, "by_key": {}}
-_MATCH_CACHE: dict = {}
-_MATCH_LOCK = threading.Lock()
 
 
 # --------------------------------------------------------------------------- #
@@ -256,19 +273,19 @@ def _match_summary(match: dict, puuid: str) -> dict | None:
     }
 
 
-def _fetch_match(match_id: str, puuid: str) -> dict | None:
+def _fetch_match(live: Live, match_id: str, puuid: str) -> dict | None:
     cache_key = f"{match_id}:{puuid}"
-    with _MATCH_LOCK:
-        if cache_key in _MATCH_CACHE:
-            return _MATCH_CACHE[cache_key]
+    with live.lock:
+        if cache_key in live.match_cache:
+            return live.match_cache[cache_key]
     try:
         match = _get_json(f"{REGION_BASE}/lol/match/v5/matches/{match_id}")
     except Exception as exc:  # noqa: BLE001 - one bad match must not kill the warm
-        log(f"! match {match_id} failed: {type(exc).__name__}")
+        log(f"! {live.channel}: match {match_id} failed: {type(exc).__name__}")
         return None
     summary = _match_summary(match, puuid) if match else None
-    with _MATCH_LOCK:
-        _MATCH_CACHE[cache_key] = summary
+    with live.lock:
+        live.match_cache[cache_key] = summary
     return summary
 
 
@@ -296,7 +313,7 @@ def _aggregate(rows: list) -> dict:
     }
 
 
-def _player_stats(riot_id: str, champion_id: int | None) -> dict:
+def _player_stats(live: Live, riot_id: str, champion_id: int | None) -> dict:
     game_name, tag = _riot_id_parts(riot_id)
     account = _get_json(
         f"{REGION_BASE}/riot/account/v1/accounts/by-riot-id/"
@@ -336,7 +353,8 @@ def _player_stats(riot_id: str, champion_id: int | None) -> dict:
         match_ids = []
 
     with ThreadPoolExecutor(max_workers=MATCH_WORKERS) as pool:
-        rows = [r for r in pool.map(lambda mid: _fetch_match(mid, puuid), match_ids) if r]
+        rows = [r for r in pool.map(
+            lambda mid: _fetch_match(live, mid, puuid), match_ids) if r]
 
     rows.sort(key=lambda r: r.get("playedAt") or 0, reverse=True)
     _, by_key = champion_maps()
@@ -587,31 +605,31 @@ def _ranked_ids(puuid: str, want: int) -> list:
     return ids[:want]
 
 
-def _publish_season(riot_id: str, signature: str, season: dict) -> bool:
-    with LOCK:
-        if STORE["match"] != signature:
+def _publish_season(live: Live, riot_id: str, signature: str, season: dict) -> bool:
+    with live.lock:
+        if live.store["match"] != signature:
             return False
-        player = STORE["players"].get(riot_id)
+        player = live.store["players"].get(riot_id)
         if not player:
             return False
         player["season"] = season
-        STORE["updated"] = time.time()
+        live.store["updated"] = time.time()
     return True
 
 
-def _load_season(riot_id: str, puuid: str, champion_id: int | None,
+def _load_season(live: Live, riot_id: str, puuid: str, champion_id: int | None,
                  signature: str, ranked_games: int) -> None:
     started = time.time()
     agg = SeasonAgg(champion_id)
     if ranked_games <= 0:
-        _publish_season(riot_id, signature, agg.summary(False, 0, 0))
+        _publish_season(live, riot_id, signature, agg.summary(False, 0, 0))
         return
 
     try:
         ids = _ranked_ids(puuid, SEASON_MAX_GAMES)
     except Exception as exc:  # noqa: BLE001
-        log(f"! season ids {riot_id}: {type(exc).__name__}")
-        _publish_season(riot_id, signature, {
+        log(f"! {live.channel}: season ids {riot_id}: {type(exc).__name__}")
+        _publish_season(live, riot_id, signature, {
             "loading": False, "loaded": 0, "total": 0,
             "error": type(exc).__name__,
         })
@@ -623,13 +641,13 @@ def _load_season(riot_id: str, puuid: str, champion_id: int | None,
         by_key = {}
 
     year = datetime.now(timezone.utc).year
-    _publish_season(riot_id, signature, agg.summary(True, 0, None))
+    _publish_season(live, riot_id, signature, agg.summary(True, 0, None))
 
     loaded = 0
     try:
         for index, match_id in enumerate(ids):
-            with LOCK:
-                if STORE["match"] != signature:
+            with live.lock:
+                if live.store["match"] != signature:
                     return
             try:
                 match = _get_json(f"{REGION_BASE}/lol/match/v5/matches/{match_id}")
@@ -648,20 +666,21 @@ def _load_season(riot_id: str, puuid: str, champion_id: int | None,
             loaded = index + 1
             if index % 5 == 0:
                 if not _publish_season(
-                    riot_id, signature, agg.summary(True, loaded, None)
+                    live, riot_id, signature, agg.summary(True, loaded, None)
                 ):
                     return
     except Exception as exc:  # noqa: BLE001
-        log(f"! season {riot_id} failed: {type(exc).__name__}")
-        _publish_season(riot_id, signature, {
+        log(f"! {live.channel}: season {riot_id} failed: {type(exc).__name__}")
+        _publish_season(live, riot_id, signature, {
             "loading": False, "loaded": loaded, "total": loaded,
             "games": agg.games, "wins": agg.wins,
             "losses": agg.games - agg.wins, "error": type(exc).__name__,
         })
         return
 
-    _publish_season(riot_id, signature, agg.summary(False, loaded, loaded))
-    log(f"season {riot_id}: {agg.games} ranked games in {time.time() - started:.1f}s")
+    _publish_season(live, riot_id, signature, agg.summary(False, loaded, loaded))
+    log(f"{live.channel}: season {riot_id}: {agg.games} ranked games "
+        f"in {time.time() - started:.1f}s")
 
 
 # --------------------------------------------------------------------------- #
@@ -673,9 +692,10 @@ def log(message: str) -> None:
     sys.stderr.flush()
 
 
-def _relay_state() -> dict | None:
+def _relay_state(channel: str) -> dict | None:
+    url = f"{RELAY_URL}/api/state?channel={urllib.parse.quote(channel, safe='')}"
     try:
-        req = urllib.request.Request(RELAY_STATE_URL, headers={"User-Agent": "TA-stats/1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "TA-stats/1.0"})
         with urllib.request.urlopen(req, timeout=5) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except Exception:
@@ -687,14 +707,14 @@ def _signature(players: list) -> str:
     return hashlib.sha1("\n".join(key).encode("utf-8")).hexdigest()[:16]
 
 
-def _warm(roster: list, signature: str, retry: bool = False) -> None:
+def _warm(live: Live, roster: list, signature: str, retry: bool = False) -> None:
     try:
         by_name, by_key = champion_maps()
     except Exception as exc:  # noqa: BLE001
-        with LOCK:
-            STORE["warming"] = False
-            STORE["error"] = f"ddragon: {type(exc).__name__}"
-        log(f"! ddragon failed: {type(exc).__name__}")
+        with live.lock:
+            live.store["warming"] = False
+            live.store["error"] = f"ddragon: {type(exc).__name__}"
+        log(f"! {live.channel}: ddragon failed: {type(exc).__name__}")
         return
 
     champ_names = {
@@ -710,44 +730,43 @@ def _warm(roster: list, signature: str, retry: bool = False) -> None:
         riot_id = player["displayName"]
         champ = by_name.get(_norm(player.get("championName") or "")) or {}
         try:
-            return riot_id, _player_stats(riot_id, champ.get("key"))
+            return riot_id, _player_stats(live, riot_id, champ.get("key"))
         except Exception as exc:  # noqa: BLE001
-            log(f"! {riot_id} failed: {type(exc).__name__}: {exc}")
+            log(f"! {live.channel}: {riot_id} failed: {type(exc).__name__}: {exc}")
             return riot_id, {"riotId": riot_id, "error": type(exc).__name__}
 
     started = time.time()
-    with LOCK:
-        STORE["lastWarm"] = started
-    with _MATCH_LOCK:
-        _MATCH_CACHE.clear()
+    with live.lock:
+        live.store["lastWarm"] = started
+        live.match_cache = {}
     try:
         with ThreadPoolExecutor(max_workers=PLAYER_WORKERS) as pool:
             results = list(pool.map(one, roster))
     except Exception as exc:  # noqa: BLE001
-        with LOCK:
-            STORE["warming"] = False
-            STORE["error"] = f"warm: {type(exc).__name__}"
-        log(f"! warm failed: {exc}")
+        with live.lock:
+            live.store["warming"] = False
+            live.store["error"] = f"warm: {type(exc).__name__}"
+        log(f"! {live.channel}: warm failed: {exc}")
         return
 
-    with LOCK:
-        existing = dict(STORE["players"]) if retry else {}
+    with live.lock:
+        existing = dict(live.store["players"]) if retry else {}
     existing.update(dict(results))
     try:
         tournament.attach(existing, roster, champ_names)
     except Exception as exc:  # noqa: BLE001
-        log(f"! tournament stats skipped: {type(exc).__name__}")
-    with LOCK:
-        STORE.update(
+        log(f"! {live.channel}: tournament stats skipped: {type(exc).__name__}")
+    with live.lock:
+        live.store.update(
             {
                 "match": signature,
                 "players": existing,
                 "warming": False,
-                "retried": retry or STORE["retried"],
+                "retried": retry or live.store["retried"],
                 "warmAt": time.time(),
                 "updated": time.time(),
                 "error": None,
-                "roster": roster if not retry else STORE["roster"],
+                "roster": roster if not retry else live.store["roster"],
             }
         )
     for riot_id, entry in existing.items():
@@ -756,82 +775,137 @@ def _warm(roster: list, signature: str, retry: bool = False) -> None:
             threading.Thread(
                 target=_load_season,
                 args=(
-                    riot_id, entry["puuid"], entry.get("championId"),
+                    live, riot_id, entry["puuid"], entry.get("championId"),
                     signature, entry.get("rankedGames", 0),
                 ),
                 daemon=True,
             ).start()
     log(
-        f"{'retried' if retry else 'warmed'} {len(results)} players "
+        f"{live.channel}: {'retried' if retry else 'warmed'} {len(results)} players "
         f"in {time.time() - started:.1f}s"
     )
 
 
-def watcher() -> None:
-    pending_sig = None
-    pending_count = 0
-    while True:
+def _check(live: Live, state: dict | None) -> None:
+    """One look at a channel's roster: starts a warm for a new match, or the one retry."""
+    # Deliberately keep the last gameTime when the relay goes disconnected: the
+    # next game starts near zero, which trips the reset check below even if the
+    # same ten players and champions happen to line up again.
+    if not state or not state.get("connected"):
+        return
+    players = (state.get("blue") or []) + (state.get("red") or [])
+    if len(players) != 10:
+        return
+
+    store = live.store
+    signature = _signature(players)
+    game_time = state.get("gameTimeSeconds") or 0
+    with live.lock:
+        same = store["match"] == signature
+        reset = (
+            store["gameTime"] is not None
+            and game_time < (store["gameTime"] - 30)
+        )
+        warming = store["warming"]
+        store["gameTime"] = game_time
+    if (not same or reset) and not warming:
+        # Debounce: the first polls of a game can briefly disagree (a name or
+        # champion not yet populated), and re-warming ten players on a
+        # transient wastes calls.
+        if live.pending_sig == signature:
+            live.pending_count += 1
+        else:
+            live.pending_sig = signature
+            live.pending_count = 1
+        if live.pending_count >= 2 and (time.time() - store["lastWarm"] > 20):
+            live.pending_count = 0
+            with live.lock:
+                store["warming"] = True
+                store["retried"] = False
+                store["error"] = None
+            log(f"{live.channel}: new match {signature}; warming")
+            threading.Thread(
+                target=_warm, args=(live, players, signature), daemon=True
+            ).start()
+    elif same and not warming and not store["retried"]:
+        # One automatic retry, 60 s after the first attempt, for any player
+        # whose account lookup failed.
+        failed = [
+            p for p in players
+            if (store["players"].get(p["displayName"]) or {}).get("error")
+        ]
+        if failed and (time.time() - store["warmAt"]) >= 60:
+            with live.lock:
+                store["warming"] = True
+            log(f"{live.channel}: retrying {len(failed)} unresolved players")
+            threading.Thread(
+                target=_warm, args=(live, failed, signature, True), daemon=True
+            ).start()
+    else:
+        live.pending_sig = signature
+        live.pending_count = 0
+
+
+# --------------------------------------------------------------------------- #
+# Channels
+# --------------------------------------------------------------------------- #
+
+# The hub's channels. Replaced as a whole, never changed in place, so requests can read it
+# without a lock.
+CHANNELS: dict[str, Live] = {}
+BROADCASTERS: dict[str, str] = {}  # Twitch broadcaster id -> channel
+
+
+def _refresh_channels() -> bool:
+    """Reads the hub's list. The last good one stays while the hub is unreachable."""
+    global CHANNELS
+    try:
+        with urllib.request.urlopen(HUB_CHANNELS_URL, timeout=5) as resp:
+            names = json.loads(resp.read().decode("utf-8"))["channels"]
+        if not isinstance(names, list) or not names or not all(
+            isinstance(name, str) and name for name in names
+        ):
+            raise ValueError("not a channel list")
+    except Exception as exc:  # noqa: BLE001 - keep the list we have
+        log(f"! hub channel list could not be read: {type(exc).__name__}")
+        return False
+    CHANNELS = {name: CHANNELS.get(name) or Live(name) for name in names}
+    return True
+
+
+def _parse_broadcasters(text: str) -> dict[str, str]:
+    """`<id>:<channel>,<id>:<channel>`, as the relay reads it. A mistake stops the service."""
+    found: dict[str, str] = {}
+    for entry in filter(None, (part.strip() for part in text.split(","))):
+        broadcaster, _, channel = (part.strip() for part in entry.partition(":"))
+        if not (broadcaster.isascii() and broadcaster.isdigit() and channel):
+            raise SystemExit(f"TA_BROADCASTERS: {entry!r} is not <broadcaster id>:<channel>")
+        if broadcaster in found:
+            raise SystemExit(f"TA_BROADCASTERS: {broadcaster} is there twice")
+        found[broadcaster] = channel
+    return found
+
+
+def _watch(live: Live) -> None:
+    """Follows one channel until the hub no longer lists it."""
+    while CHANNELS.get(live.channel) is live:
         try:
-            state = _relay_state()
-            if state and state.get("connected"):
-                players = (state.get("blue") or []) + (state.get("red") or [])
-                if len(players) == 10:
-                    signature = _signature(players)
-                    game_time = state.get("gameTimeSeconds") or 0
-                    with LOCK:
-                        same = STORE["match"] == signature
-                        reset = (
-                            STORE["gameTime"] is not None
-                            and game_time < (STORE["gameTime"] - 30)
-                        )
-                        warming = STORE["warming"]
-                        STORE["gameTime"] = game_time
-                    if (not same or reset) and not warming:
-                        # Debounce: the first polls of a game can briefly
-                        # disagree (a name or champion not yet populated), and
-                        # re-warming ten players on a transient wastes calls.
-                        if pending_sig == signature:
-                            pending_count += 1
-                        else:
-                            pending_sig = signature
-                            pending_count = 1
-                        if pending_count >= 2 and (time.time() - STORE["lastWarm"] > 20):
-                            pending_count = 0
-                            with LOCK:
-                                STORE["warming"] = True
-                                STORE["retried"] = False
-                                STORE["error"] = None
-                            if reset:
-                                with _MATCH_LOCK:
-                                    _MATCH_CACHE.clear()
-                            log(f"new match {signature}; warming")
-                            threading.Thread(
-                                target=_warm, args=(players, signature), daemon=True
-                            ).start()
-                    elif same and not warming and not STORE["retried"]:
-                        # One automatic retry, 60 s after the first attempt, for
-                        # any player whose account lookup failed.
-                        failed = [
-                            p for p in players
-                            if (STORE["players"].get(p["displayName"]) or {}).get("error")
-                        ]
-                        if failed and (time.time() - STORE["warmAt"]) >= 60:
-                            with LOCK:
-                                STORE["warming"] = True
-                            log(f"retrying {len(failed)} unresolved players")
-                            threading.Thread(
-                                target=_warm, args=(failed, signature, True), daemon=True
-                            ).start()
-                    else:
-                        pending_sig = signature
-                        pending_count = 0
-            # Deliberately keep the last gameTime when the relay goes
-            # disconnected: the next game starts near zero, which trips the
-            # reset check above even if the same ten players and champions
-            # happen to line up again.
+            _check(live, _relay_state(live.channel))
         except Exception as exc:  # noqa: BLE001
-            log(f"! watcher: {type(exc).__name__}: {exc}")
+            log(f"! {live.channel}: watcher: {type(exc).__name__}: {exc}")
         time.sleep(5)
+
+
+def watcher() -> None:
+    """Keeps the channel list fresh, with one watcher thread per channel."""
+    watched: set[Live] = set()
+    while True:
+        _refresh_channels()
+        current = set(CHANNELS.values())
+        for live in current - watched:
+            threading.Thread(target=_watch, args=(live,), daemon=True).start()
+        watched = current
+        time.sleep(CHANNELS_EVERY if CHANNELS else CHANNELS_RETRY)
 
 
 # --------------------------------------------------------------------------- #
@@ -859,38 +933,58 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
 
+    def _live(self, query: dict) -> Live | None:
+        """The channel a request names, by the relay's rule, or None once it is refused."""
+        if "broadcaster" in query:
+            live = CHANNELS.get(BROADCASTERS.get(query["broadcaster"][0], ""))
+            detail = "There is no channel for that broadcaster."
+        elif query.get("channel", [""])[0]:
+            live = CHANNELS.get(query["channel"][0])
+            detail = "There is no such channel."
+        else:
+            self._send(400, {"ok": False, "error": "invalid_request",
+                             "detail": "The channel parameter is missing."})
+            return None
+        if live is None:
+            self._send(404, {"ok": False, "error": "not_found", "detail": detail})
+        return live
+
     def do_GET(self) -> None:  # noqa: N802
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
-        query = urllib.parse.parse_qs(parsed.query)
+        query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
 
         if path == "/stats/health":
-            with LOCK:
-                return self._send(
-                    200,
-                    {
-                        "ok": True,
-                        "match": STORE["match"],
-                        "warming": STORE["warming"],
-                        "players": len(STORE["players"]),
+            channels = {}
+            for name, live in CHANNELS.items():
+                with live.lock:
+                    channels[name] = {
+                        "match": live.store["match"],
+                        "warming": live.store["warming"],
+                        "players": len(live.store["players"]),
                         "seasonsLoading": sum(
-                            1 for p in STORE["players"].values()
+                            1 for p in live.store["players"].values()
                             if (p.get("season") or {}).get("loading")
                         ),
-                        "updated": STORE["updated"],
-                        "error": STORE["error"],
-                    },
-                )
+                        "updated": live.store["updated"],
+                        "error": live.store["error"],
+                    }
+            return self._send(200, {"ok": True, "channels": channels})
+
+        if path in ("/stats/match", "/stats/player", "/stats/teams"):
+            live = self._live(query)
+            if live is None:
+                return None
 
         if path == "/stats/match":
-            with LOCK:
+            with live.lock:
                 return self._send(
                     200,
                     {
-                        "match": STORE["match"],
-                        "warming": STORE["warming"],
-                        "updated": STORE["updated"],
-                        "players": list(STORE["players"].values()),
+                        "match": live.store["match"],
+                        "warming": live.store["warming"],
+                        "updated": live.store["updated"],
+                        "players": list(live.store["players"].values()),
                     },
                 )
 
@@ -898,10 +992,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             riot_id = (query.get("riotId") or [""])[0]
             if not riot_id:
                 return self._send(400, {"error": "riotId required"})
-            with LOCK:
-                player = STORE["players"].get(riot_id)
-                warming = STORE["warming"]
-                has_match = bool(STORE["match"])
+            with live.lock:
+                player = live.store["players"].get(riot_id)
+                warming = live.store["warming"]
+                has_match = bool(live.store["match"])
             if player:
                 return self._send(200, player)
             if warming or has_match:
@@ -909,10 +1003,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(404, {"error": "no match"})
 
         if path == "/stats/teams":
-            with LOCK:
-                roster = list(STORE["roster"] or [])
-                players = dict(STORE["players"])
-                warming = STORE["warming"]
+            with live.lock:
+                roster = list(live.store["roster"] or [])
+                players = dict(live.store["players"])
+                warming = live.store["warming"]
             if not roster or not players:
                 return self._send(202, {"status": "loading", "teams": {}})
             try:
@@ -985,6 +1079,7 @@ class Server(socketserver.ThreadingTCPServer):
 def main() -> None:
     if not RIOT_API_KEY:
         raise SystemExit("RIOT_API_KEY is not set")
+    BROADCASTERS.update(_parse_broadcasters(os.environ.get("TA_BROADCASTERS", "")))
     threading.Thread(target=watcher, name="watcher", daemon=True).start()
     httpd = Server((HOST, PORT), Handler)
     log(f"listening on http://{HOST}:{PORT}  platform={PLATFORM} region={REGION}")

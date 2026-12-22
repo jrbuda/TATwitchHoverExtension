@@ -23,6 +23,14 @@
     return String((TA.CONFIG && TA.CONFIG.dataUrl) || '').replace(/\/+$/, '') + '/stats';
   }
 
+  /* The channel's own match, asked for by the same rule as the live roster. */
+  function matchUrl(path, more) {
+    var query = TA.matchSources.live._query();
+    if (query === null) return null;   /* Twitch has not said which channel this is */
+    if (more) query += (query ? '&' : '?') + more;
+    return base() + path + query;
+  }
+
   TA.stats = {
     _cache: {},
     _inflight: {},
@@ -48,7 +56,8 @@
       if (this._inflight[riotId]) return this._inflight[riotId];
 
       var self = this;
-      var url = base() + '/player?riotId=' + encodeURIComponent(riotId);
+      var url = matchUrl('/player', 'riotId=' + encodeURIComponent(riotId));
+      if (!url) return Promise.reject(new Error('waiting for Twitch'));
 
       function attempt(n) {
         return fetch(url, { cache: 'no-store' }).then(function (r) {
@@ -92,7 +101,8 @@
       if (this._teamsInflight) return this._teamsInflight;
 
       var self = this;
-      var url = base() + '/teams';
+      var url = matchUrl('/teams');
+      if (!url) return Promise.reject(new Error('waiting for Twitch'));
 
       function attempt(n) {
         return fetch(url, { cache: 'no-store' }).then(function (r) {
