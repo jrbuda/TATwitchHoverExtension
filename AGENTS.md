@@ -10,8 +10,8 @@ once already.
 
 A champion-hover overlay for an amateur League of Legends tournament group ("The Archives").
 While a game is being cast, viewers hover the champion portraits on the twitch stream and a
-card appears with that champion's abilities and that player's live stats. **Viewers install
-nothing.**
+card appears with that player's live stats, tournament record, ranked standing, champion pool
+and recent games. **Viewers install nothing.**
 
 The group already has the broadcast frame artwork, the producers and the OBS pipeline. This
 repo is only the interactive viewer-facing layer.
@@ -27,19 +27,18 @@ repo is only the interactive viewer-facing layer.
 | Player history (`stats/riot_stats.py`) | **Deployed**; warms per match, then streams ranked season in-match |
 | Caster-facing `.exe` | Built, verified |
 | Relay deployment | **Deployed** at `https://overlay.budaslounge.com` (192.168.1.9) |
-| Twitch extension bundle | Built, **extension not yet created in Twitch's console** |
+| Twitch extension bundle | Built; console extension created, **pre-review** |
 
-**Two questions remain unverified** and they are the highest-value unknowns in the project:
+**Pointer events are verified.** The owner tested every hotspot on a live channel: all ten
+champion slots (including red-3..red-5, which overlap Twitch's right-hand conflict column) and
+both top team zones receive hover correctly, and the player controls still work. **Do not
+re-open the red-3..red-5 question unless the hotspot map or HUD assumptions change.**
 
-1. Do viewers have to opt in to overlay extensions, or do they see it by default?
-2. Do hit regions at the extreme edge of the video receive mouse events, and do they steal
-   clicks meant for the Twitch player controls?
-
-Twitch's documentation now answers both on paper — viewers cannot disable an overlay (only
-minimise it), and the overlay renders **below** all player controls, so the real risk is player
-UI covering a hotspot rather than a hotspot stealing a click. But neither has been observed on
-a live channel, and only the right-hand hotspots (red-3..5) overlap Twitch's marked conflict
-column. Everything else in the repo is tested.
+**The viewer-disclosure question is resolved.** Twitch's Extensions Manager Access tab states
+that test disclosures "will disappear once the extension is released" — so viewers do not opt
+in to an approved/released overlay, including Invite Only. The channel owner still activates
+it once; that is not viewer opt-in. Viewers cannot disable a released overlay (only minimise
+it). Do not re-open this question.
 
 ## Read these next, in this order
 
@@ -289,9 +288,11 @@ the harness, note that an `<iframe>` needs `background: transparent` or it paint
 ## Testing without a live game
 
 `bridge.py` polls `127.0.0.1:2999`. With no game running it returns
-`{"connected": false, ...}` and the overlay falls back to a demo roster **with a red banner** —
-that is intended behaviour, not a bug. Nobody should ever be shown wrong champions without
-being told.
+`{"connected": false, ...}`. The relay keeps the last connected roster and serves it with
+`lastMatch: true`; the overlay shows a gold "Waiting on the game to start — showing the last
+match" banner and labels the card **Last match**. With no last roster it shows a compact
+"Waiting on the game to start…" card instead of a loading spinner. That is intended behaviour,
+not a bug. Nobody should ever be shown stale data without being told.
 
 To exercise the full path without League, run the relay and publish by hand:
 
@@ -326,8 +327,9 @@ something viewers or producers need to know.
 1. **Create the Twitch extension** (owner-only, needs 2FA):
    `dev.twitch.tv/console/extensions` → Create → **Video – Fullscreen** → viewer path and
    fullscreen path `overlay.html` → identity link **No** → chat **No**.
-2. **Run Local Test against `https://overlay.budaslounge.com/`** and answer the two channel
-   questions (opt-in, edge pointer events) using `TESTING.md`.
+2. **Run Local/Hosted Test against `https://overlay.budaslounge.com/`** on the live review
+   channel with a real game, the bridge publishing and stats warmed. Pointer events and the
+   viewer-disclosure question are settled; do not re-test them.
 3. Verify hotspot alignment against a real game at 1080p and 1440p — this validates the
    assumption that all producers use a consistent HUD scale.
 4. Then, and only then, consider: resolved ability tooltips (the group's other project has
@@ -340,5 +342,7 @@ something viewers or producers need to know.
 - Do not introduce a bundler, a framework, or an npm dependency.
 - Do not add inline `<script>` or `onclick=` — Twitch CSP blocks both.
 - Do not make the card interactive without keeping it clear of the player controls (constraint 4).
+- Do not re-add champion abilities to the card. They were intentionally removed from v1 and
+  are not part of the approved design.
 - Do not ship the extension secret, the relay token, or the group's artwork.
-- Do not "fix" the demo-roster fallback by hiding the banner. The banner is the point.
+- Do not "fix" the no-live-data fallback by hiding the banner. The banner is the point.

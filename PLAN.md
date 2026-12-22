@@ -16,10 +16,11 @@ the Twitch-console work plus the two channel questions.
 
 Verified: hotspot positions (drawn back over the artwork, `out/hotspot-verify.png`), overlay
 transparency, live Data Dragon fetch (173 champions, patch 16.20.1, `ACAO: *`), hit areas
-non-overlapping, all five abilities + stats rendering, and the extension zip building.
+non-overlapping, the five-tab stats card rendering, and the extension zip building.
 
-Not verified, and only verifiable on a real channel: **overlay viewer opt-in** and **whether hit
-regions below the player controls receive mouse events**.
+Pointer events are **verified on a real channel** (all ten slots including red-3..red-5, plus
+both top team zones). The viewer-disclosure question is **resolved**: Twitch's Extensions
+Manager says test disclosures disappear once the extension is released.
 
 ## Goal
 
@@ -31,9 +32,9 @@ group's own website. Viewers install nothing.
 A capture of the running stream confirms the spectator HUD already displays KDA, CS, items,
 levels, summoner spells and gold for all ten players, and the bottom "THE ARCHIVES"
 scoreboard repeats much of it. The extension's value is therefore the information that is
-*not* already on screen: champion abilities and tooltips, player rank and champion mastery,
-recent form, head-to-head context. The POC should be judged on that, not on restating what
-the broadcast already shows.
+*not* already on screen: player rank and champion mastery, champion pool, recent form,
+tournament context and head-to-head history. Abilities were considered and intentionally
+de-scoped from v1. The POC should be judged on the data the broadcast does not already show.
 
 ## Scope
 
@@ -186,27 +187,21 @@ sizes, and the hit areas stay disjoint because the rail pitch is 9.55%.
 
 ## Risks and open questions
 
-1. **Overlay viewer opt-in** — whether viewers must enable overlay extensions, and how many
-   do so by default. If opt-in is required, the hover feature reaches only the subset who
-   enable it. Verify on a test channel in P2.
+1. **Viewer-facing disclosure** — resolved: there is no viewer opt-in for a released overlay;
+   the channel owner activates it once, and test disclosures disappear on release.
 2. **Producer setup drift** — the portraits are drawn by the *game client*, not by the frame
    asset. Their pixel positions depend on the game's HUD Scale setting and the capture
    resolution, so a producer running a different HUD Scale, or a non-16:9 capture, will put
    the frame's rings visibly off the portraits. Needs a producer checklist (fixed HUD Scale,
    fixed capture aspect) and a native-resolution verification capture. **Currently the
    largest operational risk**, because the observer role bounces between producers.
-3. **Pointer events** — Twitch renders the overlay **below** its player controls, so the
-   original fear (our iframe eating a control click) is largely inverted: the risk is player
-   UI covering a hotspot. Twitch's safe-zone diagram flags the top bar, bottom bar and a
-   right-side column; our right hotspots (red-3..5, `x 94.1–100%`) overlap that column. Still
-   confirm on a real channel, in theatre, normal and fullscreen layouts. Our own layering
-   (`pointer-events: none` everywhere except hotspots and the card's own tabs) stays as
-   defence in depth.
+3. **Pointer events** — **verified on a real channel**, including red-3..red-5 and the top team
+   zones. Do not re-open unless the hotspot map or HUD assumptions change.
 4. **Hover target size** — the drawn ring is too small to hover; see sizing note above.
 5. **Review scheduling** — game-integrated extensions need a live review channel within
    9AM–5PM PT. Not a blocker for champion-only, but real once live data lands.
-6. **Pre-release disclosures** — viewers must accept extension disclosures. Check how
-   intrusive this looks in practice.
+6. **Pre-release disclosures** — the only viewer click-through. Confirmed to disappear once the
+   extension is released.
 7. **Legal** — Riot's Legal Jibber Jabber policy requires a conspicuous notice: *"[Project]
    was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games.
    Riot Games does not endorse or sponsor this project."* The card no longer carries it (it was

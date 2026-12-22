@@ -142,9 +142,11 @@ The card footer shows `Season loading · N games` while it runs. Only aggregates
 nothing is written to disk and a new match resets the snapshot. The tab can be forced for
 screenshots with `?view=` (and per slot with `?views=`).
 
-When no game is running, `/api/state` returns `connected: false` and the overlay shows the
-demo roster with a red banner, so nobody is misled on stream. The relay does the same when a
-caster's publishes stop, so frozen data never looks live.
+When no game is running, `/api/state` returns `connected: false`. The relay keeps the last
+connected roster and marks it `lastMatch`; the overlay shows a gold "Waiting on the game to
+start — showing the last match" banner and labels the card **Last match**. With no previous
+roster it shows a compact "Waiting on the game to start…" card. A caster's publishes stopping
+is handled the same way, so frozen data never looks live.
 
 ---
 
@@ -252,16 +254,16 @@ the relay status page. It is deliberately not repeated on every hover card.
 
 - **The audience still cannot see this.** It is not through Twitch review. See
   [Who can actually hover it](#who-can-actually-hover-it).
-- **Not verified on a real Twitch channel:** whether viewers must opt in to overlay
-  extensions, and whether hit regions near the video edge receive mouse events without
-  interfering with the player controls. **This is the next thing to test.**
-- **The Twitch extension does not exist yet.** The relay and its TLS are live; the bundle is
-  built; somebody with 2FA on the channel owner account has to create the extension in
-  Twitch's console. See [relay/RELAY.md](relay/RELAY.md) and [TESTING.md](TESTING.md).
-- **The card is interactive** (data tabs and a design switcher), so clicks inside its rectangle
+- **Hit regions are verified** on a real channel: all ten champion slots (including red-3..red-5)
+  and both top team zones receive hover, and the player controls still work. **Do not re-test
+  this** unless the hotspot map or HUD assumptions change.
+- **Viewer disclosure is resolved:** test disclosures disappear once the extension is released,
+  so no viewer opt-in remains.
+- **The Twitch extension exists in the console** and is pre-review; the relay and its TLS are
+  live.
+- **The card is interactive** (data tabs), so clicks inside its rectangle
   no longer reach the video surface. It sits below Twitch's player controls and never covers
   them.
 - **The portrait is only 26 px at 1080p**, which is why hit areas are padded and separate from
   the artwork.
-- Portrait and ability icons need network access to Riot's CDN; offline they degrade to
-  initials and slot letters.
+- Portrait icons need network access to Riot's CDN; offline they degrade to initials.
