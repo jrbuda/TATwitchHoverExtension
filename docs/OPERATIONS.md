@@ -67,11 +67,13 @@ Two separate artifacts:
 | Artifact | Who runs it | Why |
 |---|---|---|
 | Twitch extension | viewers' browsers (nothing to install) | the hover layer |
-| `TheArchivesOverlay.exe` + token | the caster's PC | reads the game and publishes to the relay |
+| LeagueCastAssist (LCA) | the producer's PC | reads the game and publishes to the relay while the Overlay is claimed |
+| `TheArchivesOverlay.exe` + token | the caster's PC | the same, for producers without LCA; it goes away with the old shared token |
 
 The producer does **not** need to install anything for viewers, and the OBS
 Browser Source is optional (caster's second screen only). The caster PC must
-be the machine running the League spectator client and must run:
+be the machine running the League spectator client. With LCA, claiming the Overlay is
+enough. Without it, that PC must run:
 
 ```
 TheArchivesOverlay.exe --publish https://overlay.budaslounge.com/api/publish --token <token>
@@ -80,20 +82,16 @@ TheArchivesOverlay.exe --publish https://overlay.budaslounge.com/api/publish --t
 Leave it running for the whole cast; publishing every 5 s is also the
 heartbeat. The token is distributed privately and never committed.
 
-### One token or one per producer?
+### Who may publish
 
-There is currently **one relay publish token** for channel `default`. That is the right choice
-while there is one production team and one channel: share it privately with the casters who
-feed the relay. It is not a viewer credential.
+Whoever holds the overlay claim of a channel in LCA. Every producer signs in with their own Discord account,
+so there is nothing to hand out, and access ends with their role.
 
-- Where it lives: `/opt/the-archives/relay/relay-token.txt` on the relay host, and the
-  gitignored `relay/relay-token.txt` locally.
-- Rotate it if it leaks or someone leaves: restart the relay with a new `--token` (or replace
-  the file) and update the caster shortcut. The old token stops working immediately.
-- Per-producer tokens are not supported by the relay yet; it has a single bearer secret. LCA's
-  auth system, or a small relay change mapping tokens to channels, is the point to add them.
-  Until then, do not invent separate tokens in the shortcuts; they would all be the same
-  secret.
+The old **shared token** still works until the relay runs with `TA_RELAY_LEGACY_TOKEN=0`:
+
+- It lives in `/opt/the-archives/relay/relay-token.txt` on the relay host, and the gitignored
+  `relay/relay-token.txt` locally.
+- If it leaks, replace the file and restart the relay. The old token stops working immediately.
 
 ### Distribution today
 
