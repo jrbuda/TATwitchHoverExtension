@@ -58,6 +58,7 @@ MAX_PUBLISH_BYTES = 64 * 1024
 STALE_AFTER_SECONDS = 15.0
 
 PUBLISHES_PER_MINUTE = 30  # per channel; casters publish every 5 s
+REFUSALS_PER_MINUTE = 20
 
 # The game client renames a transformed champion. He is still the same pick: Data Dragon
 # has no "Mega Gnar", and a changed name reads as a new match to the stats service.
@@ -101,8 +102,14 @@ class Store:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._channels: dict[str, dict] = {}
+        self._claimed: dict[str, float] = {}
 
-    def publish(self, channel: str, payload: dict) -> bool:
+    def claimed(self, channel: str) -> bool:
+        """Whether somebody with a claim published here in the last minute."""
+        with self._lock:
+            return time.monotonic() - self._claimed.get(channel, -math.inf) < 60
+
+    def publish(self, channel: str, payload: dict, claimed: bool = False) -> bool:
         """Returns whether the channel's roster changed."""
         name_the_pick(payload)
         body = json.dumps(payload, separators=(",", ":"), sort_keys=True)
@@ -117,6 +124,8 @@ class Store:
             last = before["last"] if before else None
             if live and any(roster[1:]):
                 last = payload
+            if claimed:
+                self._claimed[channel] = time.monotonic()
             self._channels[channel] = {
                 "body": body,
                 "etag": make_etag(channel, body),
@@ -251,6 +260,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     auth: HubAuth
     channels: Channels
     limit: RateLimit
+    strangers: RateLimit  # refusals without a valid token that are written to the audit log
     audit: AuditLog
     broadcasters: dict[str, str] = {}  # Twitch broadcaster id -> channel
     # Off unless --static names a folder. This script's own folder holds the token file.
@@ -328,7 +338,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
             # Cheap polling: a viewer whose copy is unchanged gets a 304 with no
             # body. Keeps a home-hosted server's upstream quiet.
-            if self.headers.get("If-None-Match") == etag:
+            # Cloudflare marks the tag of a compressed answer as weak.
+            if (self.headers.get("If-None-Match") or "").removeprefix("W/") == etag:
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self._cors()
@@ -377,11 +388,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not channel:  # as the client named it
                 named = urllib.parse.parse_qs(parsed.query).get("channel") or [""]
                 channel = named[0][:64]
-            self.audit.write(claims=refused.claims, via=via, channel=channel,
-                             result=refused.code, detail=refused.detail)
+            # Anybody can be refused as often as they like. That must not fill the disk.
+            if refused.claims or via == "legacy" or not self.strangers.hit(""):
+                self.audit.write(claims=refused.claims, via=via, channel=channel,
+                                 result=refused.code, detail=refused.detail)
             return self._refuse(refused)
 
-        if self.store.publish(channel, payload):
+        if self.store.publish(channel, payload, claimed=via == "lca"):
             self.audit.write(claims=claims, via=via, channel=channel, result="ok",
                              detail="roster changed")
         return self._json(200, {"ok": True, "channel": channel})
@@ -394,6 +407,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # because compare_digest raises on text outside ASCII.
         if self.token and secrets.compare_digest(supplied.encode("utf-8"),
                                                  self.token.encode("utf-8")):
+            # An old bridge that somebody forgot would keep replacing the live game.
+            if self.store.claimed(channel):
+                raise Refused(409, "claimed_by_other",
+                              "LeagueCastAssist publishes this channel now.")
             return "legacy", {}
         return "lca", self.auth.verify_claim(header, channel)
 
@@ -430,6 +447,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 256
 
 
 # ---------------------------------------------------------------------------- #
@@ -493,6 +511,7 @@ def main() -> None:
     )
     Handler.channels = Channels(os.environ.get("TA_HUB_CHANNELS_URL", f"{hub}/channels"))
     Handler.limit = RateLimit()
+    Handler.strangers = RateLimit(REFUSALS_PER_MINUTE)
     Handler.audit = AuditLog(
         os.environ.get("TA_AUDIT_DIR", "/var/log/the-archives-relay/audit"))
     Handler.broadcasters = parse_broadcasters(os.environ.get("TA_BROADCASTERS", ""))

@@ -92,7 +92,8 @@ hub's keys. The rules are in
 
 The relay also prints the **old shared token**, stored in `relay/relay-token.txt`. It is a secret, lets its
 owner publish to any channel, and only exists for producers who do not use LCA yet. Set
-`TA_RELAY_LEGACY_TOKEN=0` to refuse it.
+`TA_RELAY_LEGACY_TOKEN=0` to refuse it. It is also refused for a minute after LeagueCastAssist
+published to the same channel, so an old bridge that somebody forgot cannot replace a live game.
 
 ### Options
 
