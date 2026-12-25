@@ -38,7 +38,6 @@ The relay is running and reachable at **`https://overlay.budaslounge.com`**.
 | Apache vhost | `/etc/apache2/sites-available/overlay.budaslounge.com.conf` |
 | Who may publish | whoever holds the channel's overlay claim in LeagueCastAssist (LCA), checked with the LCA Hub's public keys |
 | Audit log | `/var/log/the-archives-relay/audit` |
-| Old shared token | `/opt/the-archives/relay/relay-token.txt` (0600, `www-data`), until it is switched off |
 | DNS | `overlay` CNAME → `budaslounge.com`, proxied (Cloudflare) |
 
 The vhost reuses the existing `*.budaslounge.com` certificate, so there is nothing new to
@@ -90,18 +89,12 @@ hub's keys. The rules are in
 [the integration contract](https://github.com/jrbuda/LeagueCastAssist/blob/main/docs/integration/CONTRACT.md)
 (sections 3.5 and 11.2).
 
-The relay also prints the **old shared token**, stored in `relay/relay-token.txt`. It is a secret, lets its
-owner publish to any channel, and only exists for producers who do not use LCA yet. Set
-`TA_RELAY_LEGACY_TOKEN=0` to refuse it. It is also refused for a minute after LeagueCastAssist
-published to the same channel, so an old bridge that somebody forgot cannot replace a live game.
-
 ### Options
 
 | Flag | Default | Notes |
 |---|---|---|
 | `--host` | `127.0.0.1` | Keep on localhost and terminate TLS in a reverse proxy. |
 | `--port` | `8080` | |
-| `--token` | generated | Or env `TA_RELAY_TOKEN`, or `relay-token.txt`. |
 | `--static` | script dir | Directory of extra files to serve, e.g. `app/`. |
 
 | Environment | Default | Notes |
@@ -109,7 +102,6 @@ published to the same channel, so an old bridge that somebody forgot cannot repl
 | `TA_BROADCASTERS` | empty | Twitch broadcaster ids and their channels: `<id>:<channel>,...` |
 | `TA_HUB_CHANNELS_URL`, `TA_HUB_JWKS_URL` | the hub on the same machine | channel list and public keys |
 | `TA_HUB_ISSUER` | `https://lca.budaslounge.com/hub` | must match the tokens exactly |
-| `TA_RELAY_LEGACY_TOKEN` | `1` | `0` refuses the old shared token |
 | `TA_AUDIT_DIR` | `/var/log/the-archives-relay/audit` | |
 
 ---
@@ -179,16 +171,7 @@ Windows — either NSSM, or a Task Scheduler task with trigger *At startup*, act
 **With LCA:** sign in, claim the channel with **Overlay** ticked, and leave LCA running on the PC that has the
 game open. There is nothing to configure.
 
-**Without LCA**, as long as the old shared token is accepted:
-
-```bash
-python bridge.py --publish https://overlay.example.com/api/publish \
-                 --token <the token> \
-                 --channel <twitch login>
-```
-
-`Start Overlay.bat` forwards its arguments, so a caster can have a shortcut with these baked
-in. Republishing every 5 s doubles as a heartbeat: if the caster's machine dies or the app is
+Republishing every 5 s doubles as a heartbeat: if the caster's machine dies or the app is
 closed, the relay marks the channel disconnected within 15 s. It keeps the last connected
 roster and serves it with `lastMatch: true`, so viewers see a clearly labelled last match
 instead of frozen "live" data or an empty overlay.
@@ -240,7 +223,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 ```
 
 If `/api/channels` is empty while a caster is streaming, the caster's publish is failing —
-look at the Overlay tab in LCA, or at the bridge console for `! relay publish failed`.
+look at the Overlay tab in LCA.
 
 ---
 
@@ -248,8 +231,6 @@ look at the Overlay tab in LCA, or at the bridge console for `! relay publish fa
 
 - **Publishing needs a claim.** LCA's token lasts a minute, counts for one channel, and is worth nothing once
   the claim ends.
-- **The old shared token is the weak spot.** Anyone with it can publish to any channel. Treat it like a
-  password, and switch it off when every producer uses LCA.
 - **Viewer endpoints are public by design.** The data is already on a public stream.
 - **No per-viewer data, no accounts, no PII** is stored. Only the roster, in memory.
 - **The relay never talks to Riot.** It only accepts and serves JSON.

@@ -147,9 +147,8 @@ Then check, in this order:
 3. **Do player controls still work** while the overlay is active — play/pause, volume, settings,
    fullscreen? Twitch layers the overlay below its controls, so controls should win; confirm it.
 4. **Repeat in theatre, normal and fullscreen**, and at a small player size.
-5. **Feed it real data.** Either cast a real game with the bridge publishing
-   (`TheArchivesOverlay.exe --publish https://overlay.budaslounge.com/api/publish --token …`),
-   or publish a fixture from the repo. Instructions in [TESTING.md](TESTING.md).
+5. **Feed it real data.** Cast a real game with LCA and the channel's Overlay claimed.
+   Instructions in [TESTING.md](TESTING.md).
    Cards should also show ranked, champion W/L and recent form, served from
    `https://overlay.budaslounge.com/stats/`. That is the same origin already on the connect-src
    allowlist, so there is no console change. If hovers show "Loading player history…" for more
@@ -170,27 +169,14 @@ Two things that look like problems but are not:
 
 ### Using a real spectated game
 
-This is the best Local Test, and it does not involve LeagueCastAssist. The bridge reads
-Riot's live endpoint directly:
+This is the best Local Test. In LeagueCastAssist, claim the test channel with **Overlay** ticked while you
+spectate a game.
+
+Then confirm that it arrives before opening Twitch:
 
 ```powershell
-cd E:\code_stuff\TAStreamOverlay
-$tok = (Get-Content relay\relay-token.txt -Raw).Trim()
-python bridge.py --no-open --publish https://overlay.budaslounge.com/api/publish --token $tok
-```
-
-Then confirm both hops before opening Twitch:
-
-```powershell
-curl.exe -s http://127.0.0.1:8770/api/health     # connected:true, blueCount:5, redCount:5
 curl.exe -s https://overlay.budaslounge.com/api/channels   # ageSeconds under 15
 ```
-
-LeagueCastAssist reads the same live client but is **not** a data source for this extension
-yet: it has no publish endpoint, and the overlay has no `match=castassist` adapter (the spec in
-`docs/LEAGUECASTASSIST-INTEGRATION.md` is still proposed). Running it alongside the bridge is
-fine — both only read. The payoff of that integration is resolved ability text, not transport,
-so it is not needed for the Twitch test.
 
 Write the results into [TESTING.md](TESTING.md) — especially the disclosure and the red-side
 hover results, because they decide whether the geometry is viable as designed.
@@ -313,12 +299,8 @@ Post-release checks:
 
 - **Deploy code changes:** copy the whole `relay/` and `app/` folders to `/opt/the-archives/` and
   `systemctl restart the-archives-relay`; rebuild and re-upload the zip for asset changes.
-- **Token rotation:** restart the relay with a new `--token` (or replace
-  `/opt/the-archives/relay/relay-token.txt`) and update the caster shortcut. The old token stops
-  working immediately; viewers are unaffected.
 - **Health:** `curl -s https://overlay.budaslounge.com/api/health` — `channels` empty while a
-  caster is streaming means the publish leg is failing; check the bridge console for
-  `! relay publish failed`.
+  caster is streaming means the publish leg is failing; check the Overlay tab in LCA.
 - **Logs:** `journalctl -u the-archives-relay` and
   `/var/log/apache2/ta-overlay-error.log` on `192.168.1.9`.
 

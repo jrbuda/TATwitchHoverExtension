@@ -23,8 +23,7 @@ overlay claim of a Twitch channel. The rules between the projects are in [the in
 
 - Code here follows the contract. A change to it is its own pull request in LeagueCastAssist, first.
 - Every Twitch channel has its own feed. Nothing of one channel may ever show on another.
-- The shared publishing token is the old way, kept only until go-live (`TA_RELAY_LEGACY_TOKEN`, see
-  `relay/RELAY.md`).
+- Publishing needs a claim token from the hub. There is no shared token.
 
 ## Current status
 
@@ -242,8 +241,7 @@ These each broke something once. Do not "simplify" them away.
    requires a JWT signed with the extension secret; putting it in a distributed binary would
    let anyone broadcast as the extension. If PubSub is ever added, it belongs in the relay.
 
-9. **Never commit `relay/relay-token.txt`.** It is the only credential in the system; anyone
-   holding it can publish fake match state.
+9. **There is no shared secret for publishing.** Only a hub claim token publishes; never add another way.
 
 10. **Do not ship the group's artwork.** `tools/build_extension.py` excludes `index.html` and
     `assets/`. The frame belongs to the group, not to Twitch's CDN.
@@ -304,14 +302,8 @@ match" banner and labels the card **Last match**. With no last roster it shows a
 "Waiting on the game to start…" card instead of a loading spinner. That is intended behaviour,
 not a bug. Nobody should ever be shown stale data without being told.
 
-To exercise the full path without League, run the relay and publish by hand:
-
-```bash
-python relay/relay.py --port 8080 --token dev
-curl -X POST "http://127.0.0.1:8080/api/publish?channel=default" \
-     -H "Authorization: Bearer dev" -H "Content-Type: application/json" \
-     --data-binary "@fixture.json"
-```
+Publishing needs a claim, so exercise the full path without League through the tests, which bring their own
+hub: `python -m pytest relay/tests`.
 
 ---
 

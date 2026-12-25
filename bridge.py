@@ -182,66 +182,6 @@ class LivePoller:
             }
 
 
-class Publisher:
-    """Pushes state to a public relay so viewers can reach it.
-
-    Viewers' browsers cannot reach this machine, so without this the Twitch
-    extension has nothing to read. Republishing on a fixed interval also acts as
-    a heartbeat: the relay marks a channel disconnected when publishes stop, so
-    a stalled caster shows the honest fallback instead of frozen data.
-    """
-
-    def __init__(self, url: str, token: str, channel: str,
-                 poller: LivePoller, interval: float = 5.0) -> None:
-        self.url = url
-        self.token = token
-        self.channel = channel
-        self.poller = poller
-        self.interval = interval
-        self._stop = threading.Event()
-        self._last_error: str | None = None
-        self.published = 0
-
-    def start(self) -> None:
-        threading.Thread(target=self._run, name="publisher", daemon=True).start()
-
-    def stop(self) -> None:
-        self._stop.set()
-
-    def _run(self) -> None:
-        while not self._stop.is_set():
-            self._publish_once()
-            self._stop.wait(self.interval)
-
-    def _publish_once(self) -> None:
-        body = json.dumps(self.poller.state()).encode("utf-8")
-        url = f"{self.url}?channel={urllib.parse.quote(self.channel)}"
-        request = urllib.request.Request(
-            url,
-            data=body,
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.token}",
-                "User-Agent": "TheArchivesOverlayBridge/1.0",
-            },
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=5.0) as resp:
-                resp.read()
-        except Exception as exc:  # noqa: BLE001 - never let a relay outage stop the overlay
-            message = f"{type(exc).__name__}: {exc}"
-            if message != self._last_error:
-                self._last_error = message
-                print(f"  ! relay publish failed: {message}")
-            return
-
-        if self._last_error is not None:
-            self._last_error = None
-            print("  relay publish recovered")
-        self.published += 1
-
-
 # ---------------------------------------------------------------------------- #
 # HTTP server
 # ---------------------------------------------------------------------------- #
@@ -420,14 +360,6 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8770)
     parser.add_argument("--no-open", action="store_true",
                         help="do not open the status page in a browser")
-    parser.add_argument("--publish", metavar="URL",
-                        help="public relay endpoint, e.g. https://overlay.example.com/api/publish")
-    parser.add_argument("--token", help="publish token issued by the relay")
-    parser.add_argument("--channel", default="default",
-                        help="channel key; must match what viewers request")
-    parser.add_argument("--publish-interval", type=float, default=5.0,
-                        help="seconds between publishes; must be under the relay's stale "
-                             "timeout so the heartbeat keeps the channel marked live")
     args = parser.parse_args()
 
     root = app_root()
@@ -443,16 +375,6 @@ def main() -> None:
     poller = LivePoller()
     poller.start()
 
-    publisher = None
-    if args.publish:
-        if not args.token:
-            raise SystemExit(
-                "--publish needs --token. The relay prints or stores the token; see RELAY.md."
-            )
-        publisher = Publisher(args.publish, args.token, args.channel,
-                              poller, args.publish_interval)
-        publisher.start()
-
     Handler.poller = poller
     Handler.obs_url = obs_url
     handler = functools.partial(Handler, directory=root)
@@ -467,9 +389,6 @@ def main() -> None:
     print("  " + "-" * 46)
     print(f"  Status page : {base}")
     print(f"  OBS URL     : {obs_url}")
-    if publisher:
-        print(f"  Publishing  : {args.publish}  (channel '{args.channel}', "
-              f"every {args.publish_interval:g}s)")
     print()
     print("  Add the OBS URL as a Browser Source (1920x1080 at 0,0).")
     print("  Waiting for a spectated game...")
@@ -486,8 +405,6 @@ def main() -> None:
         print("\n  stopped")
     finally:
         poller.stop()
-        if publisher:
-            publisher.stop()
         httpd.server_close()
 
 

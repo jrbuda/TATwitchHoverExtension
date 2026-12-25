@@ -11,7 +11,7 @@ __pycache__/
 # Workspace-local python libs (pip --target)
 .pylibs/
 
-# Relay credential - NEVER commit. Whoever holds it can publish fake match state.
+# The old shared publishing token. No longer accepted, but old checkouts still have it.
 relay-token.txt
 relay/relay-token.txt
 

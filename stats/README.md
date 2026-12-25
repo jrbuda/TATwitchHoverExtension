@@ -4,7 +4,7 @@ Runs beside the relay on `192.168.1.9` and turns the live roster into
 per-player Riot stats, **once per match**.
 
 ```
-bridge.py --publish --> relay (roster)
+LeagueCastAssist ----> relay (roster)
                           ^
                           |  poll /api/state every 5 s
                      riot_stats.py  --warm--> Riot API (10 players)
