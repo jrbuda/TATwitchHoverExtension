@@ -68,37 +68,22 @@ Two separate artifacts:
 |---|---|---|
 | Twitch extension | viewers' browsers (nothing to install) | the hover layer |
 | LeagueCastAssist (LCA) | the producer's PC | reads the game and publishes to the relay while the Overlay is claimed |
-| `TheArchivesOverlay.exe` + token | the caster's PC | the same, for producers without LCA; it goes away with the old shared token |
 
 The producer does **not** need to install anything for viewers, and the OBS
 Browser Source is optional (caster's second screen only). The caster PC must
-be the machine running the League spectator client. With LCA, claiming the Overlay is
-enough. Without it, that PC must run:
-
-```
-TheArchivesOverlay.exe --publish https://overlay.budaslounge.com/api/publish --token <token>
-```
-
-Leave it running for the whole cast; publishing every 5 s is also the
-heartbeat. The token is distributed privately and never committed.
+be the machine running the League spectator client. Claiming the Overlay in LCA is
+enough; leave LCA running for the whole cast. Publishing every 5 s is also the heartbeat.
 
 ### Who may publish
 
 Whoever holds the overlay claim of a channel in LCA. Every producer signs in with their own Discord account,
 so there is nothing to hand out, and access ends with their role.
 
-The old **shared token** still works until the relay runs with `TA_RELAY_LEGACY_TOKEN=0`:
-
-- It lives in `/opt/the-archives/relay/relay-token.txt` on the relay host, and the gitignored
-  `relay/relay-token.txt` locally.
-- If it leaks, replace the file and restart the relay. The old token stops working immediately.
-
 ### Distribution today
 
 1. Create/release the extension once in the Twitch console.
 2. Each channel owner/editor installs and activates it in Extensions Manager.
-3. Each caster gets the exe, the token, and a shortcut with the publish
-   arguments baked in. `SETUP-FOR-CASTERS.md` covers the caster side.
+3. Each producer signs in to LCA and claims the channel. `SETUP-FOR-CASTERS.md` covers the OBS overlay.
 4. Keep the relay and stats services running 24/7; monitor `/api/health` and
    `/stats/health`.
 

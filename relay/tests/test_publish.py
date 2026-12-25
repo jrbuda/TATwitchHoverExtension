@@ -21,7 +21,7 @@ from hubauth import Channels, HubAuth, HubKeys, Refused
 
 ISSUER = "https://hub.test/hub"
 A, B = "thearchiveslol", "thearchiveslol2"
-LEGACY = "legacy-shared-secret"
+OLD = "old-shared-secret"
 KEY, STRANGER = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
 
 
@@ -121,7 +121,6 @@ def relay(hub_url, tmp_path):
         pass
 
     Handler.store = relay_module.Store()
-    Handler.token = LEGACY
     Handler.auth = HubAuth(HubKeys(f"{hub_url}/jwks"), ISSUER)
     Handler.channels = channels
     Handler.limit = relay_module.RateLimit()
@@ -324,21 +323,16 @@ def test_thirty_seconds_of_clock_skew_are_allowed(relay) -> None:
     assert relay.publish(A, roster("Ahri"), late)[0] == 200
 
 
-def test_the_old_shared_token_works_until_it_is_switched_off(relay) -> None:
-    assert relay.publish(A, roster("Ahri"), LEGACY)[0] == 200
-    relay.handler.token = None
-    refused(relay.publish(A, roster("Lux"), LEGACY), 401, "token_invalid")
-    assert relay.state(A)[2] == roster("Ahri")
-    assert [(line["via"], line["result"]) for line in relay.audit()] == [
-        ("legacy", "ok"), ("lca", "token_invalid")]
+def test_the_old_shared_token_is_refused(relay) -> None:
+    refused(relay.publish(A, roster("Ahri"), OLD), 401, "token_invalid")
+    assert relay.state(A)[2]["connected"] is False
 
 
 # -- the request ------------------------------------------------------------- #
 
 @pytest.mark.parametrize("channel", ["default", "thearchives", A.upper(), f"{A}!", f"%20{A}"])
 def test_unknown_channels(relay, channel) -> None:
-    for token in (claim(channel), LEGACY):
-        refused(relay.publish(channel, roster("Ahri"), token), 404, "not_found")
+    refused(relay.publish(channel, roster("Ahri"), claim(channel)), 404, "not_found")
     status, _, body = relay.call("GET", f"/api/state?channel={channel}")
     refused((status, body), 404, "not_found")
     assert relay.call("GET", "/api/channels")[2] == {"channels": []}
@@ -347,7 +341,7 @@ def test_unknown_channels(relay, channel) -> None:
 def test_a_missing_channel_is_not_guessed(relay) -> None:
     status, _, body = relay.call("GET", "/api/state")
     refused((status, body), 400, "invalid_request")
-    status, _, body = relay.call("POST", "/api/publish", roster("Ahri"), LEGACY)
+    status, _, body = relay.call("POST", "/api/publish", roster("Ahri"), claim())
     refused((status, body), 400, "invalid_request")
 
 
@@ -425,10 +419,8 @@ def test_audit_has_a_line_per_roster_change_and_per_refusal(relay) -> None:
 
 
 def test_no_token_reaches_a_log_or_an_answer(relay, capfd) -> None:
-    tokens = [claim(), claim(B), access(), claim(key=STRANGER), LEGACY, "nonsense-token"]
+    tokens = [claim(), claim(B), access(), claim(key=STRANGER), OLD, "nonsense-token"]
     answers = [relay.publish(A, roster("Ahri"), token) for token in tokens]
-    relay.handler.token = None
-    answers.append(relay.publish(A, roster("Ahri"), LEGACY))
     out, err = capfd.readouterr()
     assert "/api/publish" in err  # there is a log to look at
     text = out + err + json.dumps(relay.audit()) + json.dumps(answers)
@@ -442,9 +434,9 @@ def test_audit_files_are_per_utc_day_and_kept_for_90_days(tmp_path) -> None:
     log = AuditLog(str(tmp_path), clock=lambda: now[0])
     for name in ("audit-2026-10-17.jsonl", "audit-2026-10-16.jsonl", "notes.txt"):
         (tmp_path / name).write_text("")
-    log.write(claims={}, via="lca", channel=A, result="ok")
+    log.write(claims={}, channel=A, result="ok")
     now[0] += 86400
-    log.write(claims={}, via="lca", channel=A, result="ok")
+    log.write(claims={}, channel=A, result="ok")
     assert sorted(p.name for p in tmp_path.iterdir()) == [
         "audit-2027-01-15.jsonl", "audit-2027-01-16.jsonl", "notes.txt"]
 
@@ -510,12 +502,3 @@ def test_a_flood_of_refusals_does_not_fill_the_disk(relay) -> None:
     assert len(relay.audit()) == relay_module.REFUSALS_PER_MINUTE
     relay.publish(B, roster("Lux"), claim(A))  # somebody we know is always written down
     assert relay.audit()[-1]["result"] == "not_permitted"
-
-
-def test_a_forgotten_old_bridge_does_not_replace_the_live_game(relay, monkeypatch) -> None:
-    assert relay.publish(A, roster("Ahri"), claim())[0] == 200
-    refused(relay.publish(A, {"connected": False}, LEGACY), 409, "claimed_by_other")
-    assert relay.state(A)[2] == roster("Ahri")
-    assert relay.publish(B, roster("Lux"), LEGACY)[0] == 200  # another channel
-    relay.handler.store._claimed[A] -= 61
-    assert relay.publish(A, roster("Lux"), LEGACY)[0] == 200

@@ -4,11 +4,11 @@ Runs on a public server, 24/7. It is the only piece viewers' browsers talk to.
 
 Why it is needed: the caster's PC reads the game at https://127.0.0.1:2999, but a
 viewer's browser cannot reach the caster's machine (it is behind NAT). So the
-caster's bridge POSTs match state here, and viewers GET it from here.
+caster's LeagueCastAssist POSTs match state here, and viewers GET it from here.
 
   caster PC                    public server                 viewer
   ---------                    -------------                 ------
-  bridge.py  --POST /api/publish-->  relay.py  <--GET /api/state-- extension
+  LCA        --POST /api/publish-->  relay.py  <--GET /api/state-- extension
    (token)                       (memory)
 
 Deliberately dumb: no database, no accounts, in-memory state with a TTL. If the
@@ -21,13 +21,12 @@ Environment:
     TA_HUB_JWKS_URL        default http://127.0.0.1:38060/hub/.well-known/jwks.json
     TA_HUB_CHANNELS_URL    default http://127.0.0.1:38060/hub/channels
     TA_HUB_ISSUER          default https://lca.budaslounge.com/hub   exact `iss`
-    TA_RELAY_LEGACY_TOKEN  default 1; 0 refuses the old shared token
     TA_AUDIT_DIR           default /var/log/the-archives-relay/audit
     TA_BROADCASTERS        Twitch broadcaster ids and their channels: <id>:<channel>,...
 
 Usage:
     python relay.py --port 8080
-    python relay.py --port 8080 --token SECRET --static ../app
+    python relay.py --port 8080 --static ../app
 """
 
 from __future__ import annotations
@@ -40,7 +39,6 @@ import http.server
 import json
 import math
 import os
-import secrets
 import socketserver
 import sys
 import threading
@@ -102,14 +100,8 @@ class Store:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._channels: dict[str, dict] = {}
-        self._claimed: dict[str, float] = {}
 
-    def claimed(self, channel: str) -> bool:
-        """Whether somebody with a claim published here in the last minute."""
-        with self._lock:
-            return time.monotonic() - self._claimed.get(channel, -math.inf) < 60
-
-    def publish(self, channel: str, payload: dict, claimed: bool = False) -> bool:
+    def publish(self, channel: str, payload: dict) -> bool:
         """Returns whether the channel's roster changed."""
         name_the_pick(payload)
         body = json.dumps(payload, separators=(",", ":"), sort_keys=True)
@@ -117,15 +109,13 @@ class Store:
         live = bool(payload.get("connected"))
         with self._lock:
             before = self._channels.get(channel)
-            # Keep the last connected roster. The bridge keeps publishing
+            # Keep the last connected roster. LCA keeps publishing
             # `connected: false` while it waits for the next game, so without
             # this the last match would be overwritten by an empty payload
             # seconds after the game ends.
             last = before["last"] if before else None
             if live and any(roster[1:]):
                 last = payload
-            if claimed:
-                self._claimed[channel] = time.monotonic()
             self._channels[channel] = {
                 "body": body,
                 "etag": make_etag(channel, body),
@@ -256,7 +246,6 @@ tick(); setInterval(tick, 2000);
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     store: Store
-    token: str | None  # the old shared token; None refuses it
     auth: HubAuth
     channels: Channels
     limit: RateLimit
@@ -375,10 +364,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path != "/api/publish":
             return self._refuse(Refused(404, "not_found", "There is no such route."))
 
-        channel, via, claims = "", "lca", {}
+        channel, claims = "", {}
         try:
             channel = self._channel(parsed.query)
-            via, claims = self._authorize(channel)
+            claims = self.auth.verify_claim(self.headers.get("Authorization", ""), channel)
             wait = self.limit.hit(channel)
             if wait:
                 raise Refused(429, "rate_limited", "Too many publishes to this channel.",
@@ -389,30 +378,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 named = urllib.parse.parse_qs(parsed.query).get("channel") or [""]
                 channel = named[0][:64]
             # Anybody can be refused as often as they like. That must not fill the disk.
-            if refused.claims or via == "legacy" or not self.strangers.hit(""):
-                self.audit.write(claims=refused.claims, via=via, channel=channel,
+            if refused.claims or not self.strangers.hit(""):
+                self.audit.write(claims=refused.claims, channel=channel,
                                  result=refused.code, detail=refused.detail)
             return self._refuse(refused)
 
-        if self.store.publish(channel, payload, claimed=via == "lca"):
-            self.audit.write(claims=claims, via=via, channel=channel, result="ok",
+        if self.store.publish(channel, payload):
+            self.audit.write(claims=claims, channel=channel, result="ok",
                              detail="roster changed")
         return self._json(200, {"ok": True, "channel": channel})
-
-    def _authorize(self, channel: str) -> tuple[str, dict]:
-        """How the caller may publish to `channel`, and as whom, or raises Refused."""
-        header = self.headers.get("Authorization", "")
-        supplied = header[7:].strip() if header.lower().startswith("bearer ") else ""
-        # Constant-time compare so the token cannot be guessed byte by byte. As bytes,
-        # because compare_digest raises on text outside ASCII.
-        if self.token and secrets.compare_digest(supplied.encode("utf-8"),
-                                                 self.token.encode("utf-8")):
-            # An old bridge that somebody forgot would keep replacing the live game.
-            if self.store.claimed(channel):
-                raise Refused(409, "claimed_by_other",
-                              "LeagueCastAssist publishes this channel now.")
-            return "legacy", {}
-        return "lca", self.auth.verify_claim(header, channel)
 
     def _read_body(self) -> bytes | None:
         """None when there is no body or its length is not acceptable."""
@@ -454,26 +428,6 @@ class Server(socketserver.ThreadingTCPServer):
 # Entry point
 # ---------------------------------------------------------------------------- #
 
-def load_token(explicit: str | None, path: str) -> str:
-    """Token precedence: --token, then TA_RELAY_TOKEN, then a file, else generate."""
-    if explicit:
-        return explicit
-    if os.environ.get("TA_RELAY_TOKEN"):
-        return os.environ["TA_RELAY_TOKEN"]
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as fh:
-            existing = fh.read().strip()
-            if existing:
-                return existing
-
-    generated = secrets.token_urlsafe(24)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(generated)
-    print(f"  Generated a new publish token in {path}")
-    print("  Keep this secret. Casters need it; viewers never see it.")
-    return generated
-
-
 def parse_broadcasters(text: str) -> dict[str, str]:
     """`<id>:<channel>,<id>:<channel>`. A mistake stops the relay instead of hiding a feed."""
     found: dict[str, str] = {}
@@ -493,18 +447,13 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1",
                         help="bind address; put a TLS reverse proxy in front and keep this "
                              "on localhost unless you terminate TLS here")
-    parser.add_argument("--token", help="shared secret casters publish with")
-    parser.add_argument("--token-file", default=os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), "relay-token.txt"))
     parser.add_argument("--static", help="directory to also serve (e.g. the extension app/ "
                                          "folder, for Twitch Hosted Test)")
     args = parser.parse_args()
 
-    legacy = os.environ.get("TA_RELAY_LEGACY_TOKEN", "1").strip() != "0"
     hub = "http://127.0.0.1:38060/hub"
 
     Handler.store = Store()
-    Handler.token = load_token(args.token, args.token_file) if legacy else None
     Handler.auth = HubAuth(
         HubKeys(os.environ.get("TA_HUB_JWKS_URL", f"{hub}/.well-known/jwks.json")),
         os.environ.get("TA_HUB_ISSUER", "https://lca.budaslounge.com/hub"),
@@ -533,7 +482,6 @@ def main() -> None:
     print(f"  viewers     : GET  /api/state?channel=<name>")
     print(f"  extension   : GET  /api/state?broadcaster=<id>  "
           f"({len(Handler.broadcasters)} known)")
-    print(f"  old token   : {'accepted' if legacy else 'refused'}")
     if args.static:
         print(f"  static root : {args.static}")
     print()

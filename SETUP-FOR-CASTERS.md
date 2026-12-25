@@ -67,18 +67,9 @@ OBS remembers the Browser Source, so you never add it again.
 
 The OBS overlay and the Twitch extension read from two different places. OBS reads the app on
 your PC; the extension reads the public relay, because a viewer's browser cannot reach your
-machine. So the casting PC has to **publish**:
-
-```
-TheArchivesOverlay.exe --publish https://overlay.budaslounge.com/api/publish --token <yours>
-```
-
-Ask the maintainer for your token (it is not in this file, and never commit it). Easiest is a
-shortcut with those arguments baked in. In the repo, `Publish Overlay.bat` reads
-`relay\relay-token.txt` and starts the published bridge; `Start Overlay.bat` is the local/OBS
-launcher and does not publish.
-Leave the app running for the whole cast — the publish doubles as a heartbeat, and the
-extension switches to its labelled last-match state about 15 seconds after it stops.
+machine. So the casting PC has to **publish**, and LeagueCastAssist (LCA) does that: sign in, claim the
+channel with **Overlay** ticked, and leave LCA running for the whole cast. This app does not publish. The
+extension switches to its labelled last-match state about 15 seconds after publishing stops.
 
 ---
 

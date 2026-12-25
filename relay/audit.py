@@ -22,14 +22,14 @@ class AuditLog:
         self._lock = threading.Lock()
         self._pruned_on: datetime.date | None = None
 
-    def write(self, *, claims: dict, via: str, channel: str, result: str,
+    def write(self, *, claims: dict, channel: str, result: str,
               detail: str = "") -> None:
         now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
         line = json.dumps({
             "ts": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "actor_id": str(claims.get("sub") or ""),
             "actor_name": str(claims.get("name") or ""),
-            "via": via,
+            "via": "lca",
             "claim_id": str(claims.get("claim_id") or ""),
             "channel": channel,
             "action": "overlay.publish",
