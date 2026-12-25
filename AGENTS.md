@@ -16,6 +16,16 @@ and recent games. **Viewers install nothing.**
 The group already has the broadcast frame artwork, the producers and the OBS pipeline. This
 repo is only the interactive viewer-facing layer.
 
+## It is one part of a bigger system
+
+LeagueCastAssist (LCA) publishes the live match to the relay, and the LCA Hub decides who may: whoever holds the
+overlay claim of a Twitch channel. The rules between the projects are in [the integration contract](https://github.com/jrbuda/LeagueCastAssist/blob/main/docs/integration/CONTRACT.md).
+
+- Code here follows the contract. A change to it is its own pull request in LeagueCastAssist, first.
+- Every Twitch channel has its own feed. Nothing of one channel may ever show on another.
+- The shared publishing token is the old way, kept only until go-live (`TA_RELAY_LEGACY_TOKEN`, see
+  `relay/RELAY.md`).
+
 ## Current status
 
 | Piece | State |
