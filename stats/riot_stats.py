@@ -75,6 +75,8 @@ SR_QUEUES = {400, 420, 430, 440}
 
 HTTP_TIMEOUT = 15
 MATCH_WORKERS = 6
+ATTACH_TRIES = 5
+TEAMS_TTL = 10.0
 PLAYER_WORKERS = 3
 
 
@@ -117,6 +119,8 @@ class Live:
             "retried": False,       # one retry pass after a failed lookup
             "lastWarm": 0.0,
             "warmAt": 0.0,          # when the roster warm itself finished
+            "attaches": 0,          # further tries for a side without a tournament team
+            "attachedAt": 0.0,
             "updated": 0.0,
             "error": None,
             "gameTime": None,
@@ -125,6 +129,9 @@ class Live:
         self.match_cache: dict = {}
         self.pending_sig: str | None = None
         self.pending_count = 0
+        # The team cards everybody on this channel gets; one thread at a time makes them.
+        self.teams_lock = threading.Lock()
+        self.teams: tuple | None = None  # (made at, roster, cards)
 
 
 _DD_LOCK = threading.Lock()
@@ -137,10 +144,10 @@ _DD_CACHE: dict = {"at": 0.0, "by_name": {}, "by_key": {}}
 
 def _get_json(url: str, retries: int = 1):
     """Return parsed JSON, or None on 404. Raises on other failures."""
-    req = urllib.request.Request(
-        url,
-        headers={"X-Riot-Token": RIOT_API_KEY, "User-Agent": "TA-stats/1.0"},
-    )
+    headers = {"User-Agent": "TA-stats/1.0"}
+    if url.startswith((PLATFORM_BASE + "/", REGION_BASE + "/")):
+        headers["X-Riot-Token"] = RIOT_API_KEY  # for Riot's API only
+    req = urllib.request.Request(url, headers=headers)
     for attempt in range(retries + 1):
         LIMITER.acquire()
         try:
@@ -714,24 +721,51 @@ def _signature(players: list) -> str:
     return hashlib.sha1("\n".join(key).encode("utf-8")).hexdigest()[:16]
 
 
+def _champ_names() -> dict:
+    by_name, by_key = champion_maps()
+    names = {key: value.get("name") for key, value in by_name.items() if value.get("name")}
+    for entry in by_key.values():
+        if entry.get("id") and entry.get("name"):
+            names[entry["id"].lower()] = entry["name"]
+    return names
+
+
+def _without_team(roster: list, players: dict) -> bool:
+    """Whether nobody on one of the sides has tournament numbers."""
+    return any(
+        not any((players.get(p["displayName"]) or {}).get("tournament")
+                for p in roster if _side(p) == side)
+        for side in ("blue", "red")
+    )
+
+
+def _attach_again(live: Live, roster: list, signature: str) -> None:
+    """The website may have been away for a moment when the match was read."""
+    with live.lock:
+        players = {name: dict(entry) for name, entry in live.store["players"].items()}
+    try:
+        tournament.attach(players, roster, _champ_names())
+    except Exception as exc:  # noqa: BLE001
+        log(f"! {live.channel}: tournament stats skipped: {type(exc).__name__}")
+        return
+    with live.lock:
+        if live.store["match"] != signature:
+            return
+        for name, entry in players.items():
+            if entry.get("tournament") and name in live.store["players"]:
+                live.store["players"][name]["tournament"] = entry["tournament"]
+
+
 def _warm(live: Live, roster: list, signature: str, retry: bool = False) -> None:
     try:
-        by_name, by_key = champion_maps()
+        by_name, _ = champion_maps()
+        champ_names = _champ_names()
     except Exception as exc:  # noqa: BLE001
         with live.lock:
             live.store["warming"] = False
             live.store["error"] = f"ddragon: {type(exc).__name__}"
         log(f"! {live.channel}: ddragon failed: {type(exc).__name__}")
         return
-
-    champ_names = {
-        key: value.get("name")
-        for key, value in by_name.items()
-        if value.get("name")
-    }
-    for entry in by_key.values():
-        if entry.get("id") and entry.get("name"):
-            champ_names[entry["id"].lower()] = entry["name"]
 
     def one(player: dict) -> tuple[str, dict]:
         riot_id = player["displayName"]
@@ -773,6 +807,8 @@ def _warm(live: Live, roster: list, signature: str, retry: bool = False) -> None
                 "warming": False,
                 "retried": retry or live.store["retried"],
                 "warmAt": time.time(),
+                "attachedAt": time.time(),
+                "attaches": live.store["attaches"] if retry else 0,
                 "updated": time.time(),
                 "error": None,
                 "roster": roster if not retry else live.store["roster"],
@@ -811,12 +847,22 @@ def _check(live: Live, state: dict | None) -> None:
     game_time = state.get("gameTimeSeconds") or 0
     with live.lock:
         same = store["match"] == signature
+        teamless = (same and not store["warming"] and store["attaches"] < ATTACH_TRIES
+                    and time.time() - store["attachedAt"] >= 60
+                    and _without_team(players, store["players"]))
+        if teamless:
+            store["attaches"] += 1
+            store["attachedAt"] = time.time()
         reset = (
             store["gameTime"] is not None
             and game_time < (store["gameTime"] - 30)
         )
         warming = store["warming"]
         store["gameTime"] = game_time
+    if teamless and not reset:
+        threading.Thread(
+            target=_attach_again, args=(live, players, signature), daemon=True
+        ).start()
     if (not same or reset) and not warming:
         # Debounce: the first polls of a game can briefly disagree (a name or
         # champion not yet populated), and re-warming ten players on a
@@ -958,6 +1004,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(404, {"ok": False, "error": "not_found", "detail": detail})
         return live
 
+    @staticmethod
+    def _teams(live: Live, roster: list, players: dict) -> dict | None:
+        """The team cards, or None while another visitor's request is still making them."""
+        made = live.teams
+        if made and made[1] == roster and time.time() - made[0] < TEAMS_TTL:
+            return made[2]
+        if not live.teams_lock.acquire(blocking=False):
+            return made[2] if made and made[1] == roster else None
+        try:
+            teams = tournament.team_payloads(roster, players)
+        except Exception:  # noqa: BLE001
+            teams = {}
+        finally:
+            live.teams_lock.release()
+        live.teams = (time.time(), roster, teams)
+        return teams
+
     def do_GET(self) -> None:  # noqa: N802
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
@@ -987,22 +1050,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         if path == "/stats/match":
             with live.lock:
-                return self._send(
-                    200,
-                    {
-                        "match": live.store["match"],
-                        "warming": live.store["warming"],
-                        "updated": live.store["updated"],
-                        "players": list(live.store["players"].values()),
-                    },
-                )
+                payload = {
+                    "match": live.store["match"],
+                    "warming": live.store["warming"],
+                    "updated": live.store["updated"],
+                    "players": [dict(p) for p in live.store["players"].values()],
+                }
+            # Outside the lock: a slow visitor must not hold up the channel.
+            return self._send(200, payload)
 
         if path == "/stats/player":
             riot_id = (query.get("riotId") or [""])[0]
             if not riot_id:
                 return self._send(400, {"error": "riotId required"})
             with live.lock:
-                player = live.store["players"].get(riot_id)
+                player = dict(live.store["players"].get(riot_id) or {})
                 warming = live.store["warming"]
                 has_match = bool(live.store["match"])
             if player:
@@ -1018,11 +1080,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 warming = live.store["warming"]
             if not roster or not players:
                 return self._send(202, {"status": "loading", "teams": {}})
-            try:
-                teams = tournament.team_payloads(roster, players)
-            except Exception:  # noqa: BLE001
-                teams = {}
-            if not teams and warming:
+            teams = self._teams(live, roster, players)
+            if teams is None or (not teams and warming):
                 return self._send(202, {"status": "loading", "teams": {}})
             # Whose teams these are: until a new match is warm, still the last one's.
             sides = {side: sorted(p["displayName"] for p in roster if _side(p) == side)
@@ -1031,7 +1090,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         if path == "/stats/icon":
             team = (query.get("team") or [""])[0]
-            data = tournament.icon(team) if team else None
+            try:
+                data = tournament.icon(team) if tournament.knows_team(team) else None
+            except Exception:  # noqa: BLE001
+                data = None
             if not data:
                 return self._send(404, {"error": "icon not found"})
             body, ctype = data
@@ -1053,7 +1115,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 data = tournament.h2h(team1, team2)
             except Exception:  # noqa: BLE001
-                data = {"team1": team1, "team2": team2, "series": []}
+                data = None
+            if data is None:  # the page asks again at the next hover
+                return self._send(503, {"error": "not available for these teams now"})
             return self._send(200, {"ok": True, **data})
 
         if path == "/stats/h2h-match":
@@ -1061,16 +1125,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             tid = (query.get("tid") or [""])[0]
             team1 = (query.get("team1") or [""])[0]
             team2 = (query.get("team2") or [""])[0]
-            date = (query.get("date") or [None])[0]
-            score = (query.get("score") or [None])[0]
             if not match_id or not tid or not team1 or not team2:
                 return self._send(400, {"error": "matchId, tid, team1 and team2 required"})
             try:
-                data = tournament.match_detail(
-                    match_id, tid, team1, team2, date, score
-                )
+                data = tournament.match_detail(match_id, team1, team2)
             except Exception:  # noqa: BLE001
                 data = None
+            if data is None:
+                return self._send(503, {"error": "not available now"})
             return self._send(200, {"ok": True, "match": data})
 
         return self._send(404, {"error": "not found"})
@@ -1086,6 +1148,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 256  # a whole audience opens its cards at once
 
 
 def main() -> None:

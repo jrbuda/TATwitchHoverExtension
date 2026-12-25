@@ -12,6 +12,7 @@ on teams in multiple divisions), so it is not a per-split view. The tournament
 from __future__ import annotations
 
 import json
+import threading
 import time
 import re
 import shutil
@@ -26,7 +27,17 @@ TIMEOUT = 3.0
 TTL = 300.0
 FFMPEG = shutil.which("ffmpeg")
 
-_LOCK = None
+RETRY = 20.0        # how long an answer with missing parts is used
+MISS_TTL = 600.0    # how long a player or logo the site does not know is not asked again
+H2H_TTL = 600.0
+PAIRS_KEPT = 50
+
+# Viewers' requests must never multiply into requests to the website: one thread asks, the
+# others wait for its answer. Taken in this order.
+_H2H_LOCK = threading.Lock()
+_ROSTER_LOCK = threading.Lock()
+_SNAPSHOT_LOCK = threading.Lock()
+
 _CACHE: dict = {
     "tournaments_at": 0.0,
     "tournaments": [],
@@ -44,6 +55,12 @@ _CACHE: dict = {
     "icons": {},
     "matches": {},
     "snapshots": {},
+    "rosters_raw": {},     # tournament -> its last good roster answer
+    "rid_miss": {},        # Riot ID -> when the site did not know it
+    "icon_miss": {},
+    "pairs": {},           # the teams that played each other lately -> when
+    "all_tournaments_at": 0.0,
+    "details": {},         # match -> its detail; a finished game does not change
 }
 
 
@@ -93,21 +110,33 @@ def _season_map() -> dict:
 
 
 def _memberships() -> dict:
+    with _ROSTER_LOCK:
+        return _read_memberships()
+
+
+def _read_memberships() -> dict:
     now = time.time()
-    if _CACHE["memberships"] and now - _CACHE["rosters_at"] < TTL:
+    if _CACHE["rosters_at"] and now - _CACHE["rosters_at"] < TTL:
         return _CACHE["memberships"]
-    tournaments = _tournaments()
+    try:
+        tournaments = _tournaments()
+    except Exception:  # noqa: BLE001 - what we have is better than nothing
+        _CACHE["rosters_at"] = now - TTL + RETRY
+        return _CACHE["memberships"]
     result: dict[str, list] = {}
     by_puuid: dict[str, list] = {}
     # Swapped in below when complete: another channel may be reading the old one.
     team_rosters: dict = {}
+    failed: list = []
 
     def fetch_one(t: dict):
         tid = int(t["tournament_id"])
         try:
             data = _fetch(f"/api/tournament/{tid}/rosters")
         except Exception:  # noqa: BLE001
-            return tid, {}
+            failed.append(tid)
+            return tid, _CACHE["rosters_raw"].get(tid) or {}
+        _CACHE["rosters_raw"][tid] = data
         return tid, data
 
     with ThreadPoolExecutor(max_workers=min(7, max(1, len(tournaments)))) as pool:
@@ -147,28 +176,34 @@ def _memberships() -> dict:
     _CACHE["team_rosters"] = team_rosters
     _CACHE["memberships"] = result
     _CACHE["memberships_puuid"] = by_puuid
-    _CACHE["rosters_at"] = now
+    _CACHE["rosters_at"] = now - TTL + RETRY if failed else now
     return result
 
 
 def _snapshot(tid: int) -> dict:
+    with _SNAPSHOT_LOCK:
+        return _read_snapshot(tid)
+
+
+def _read_snapshot(tid: int) -> dict:
     now = time.time()
     cached = _CACHE["snapshots"].get(tid)
     if cached and now - cached["at"] < TTL:
         return cached
 
-    def fetch(path: str):
+    def fetch(part: str):
         try:
-            return _fetch(path)
+            return _fetch(f"/api/tournament/{tid}/{part}")
         except Exception:  # noqa: BLE001
-            return {}
+            return None
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        stats, standings = list(pool.map(fetch, (
-            f"/api/tournament/{tid}/stats",
-            f"/api/tournament/{tid}/standings",
-        )))
-    snap = {"at": now, "stats": stats, "standings": standings}
+        stats, standings = list(pool.map(fetch, ("stats", "standings")))
+    whole = stats is not None and standings is not None
+    before = cached or {}
+    snap = {"at": now if whole else now - TTL + RETRY,
+            "stats": before.get("stats", {}) if stats is None else stats,
+            "standings": before.get("standings", {}) if standings is None else standings}
     _CACHE["snapshots"][tid] = snap
     return snap
 
@@ -249,9 +284,11 @@ def _lookup_rids(rids: list) -> dict:
     now = time.time()
     cached = (dict(_CACHE["rid_map"])
               if now - _CACHE["rid_map_at"] < 3600 else {})
-    missing = [r for r in wanted if r not in cached]
+    misses = {r: at for r, at in _CACHE["rid_miss"].items() if now - at < MISS_TTL}
+    _CACHE["rid_miss"] = misses
+    missing = [r for r in wanted if r not in cached and r not in misses]
     if not missing:
-        return {r: cached[r] for r in wanted}
+        return {r: cached[r] for r in wanted if r in cached}
     body = json.dumps({"entries": missing}).encode("utf-8")
     req = urllib.request.Request(
         f"{BASE}/api/pre-registration-check/lookup",
@@ -265,6 +302,8 @@ def _lookup_rids(rids: list) -> dict:
         with urllib.request.urlopen(req, timeout=60) as resp:
             payload = json.loads(resp.read())
     except Exception:  # noqa: BLE001
+        # The site is not well: ask again in a minute, not on every hover.
+        _CACHE["rid_miss"] = {**misses, **{r: now - MISS_TTL + 60 for r in missing}}
         return {r: cached[r] for r in wanted if r in cached}
     for player in (payload.get("data") or {}).get("players") or []:
         if player.get("error"):
@@ -272,6 +311,7 @@ def _lookup_rids(rids: list) -> dict:
         rid = _rid_key(player.get("gameName"), player.get("tagLine"))
         if rid and player.get("puuid"):
             cached[rid] = player["puuid"]
+    _CACHE["rid_miss"] = {**misses, **{r: now for r in missing if r not in cached}}
     if any(r in cached for r in missing):
         _CACHE["rid_map"] = cached
         _CACHE["rid_map_at"] = now
@@ -291,24 +331,60 @@ def _side_resolution(rids: list, memberships: dict,
     return pair, mapping
 
 
-def h2h(team1: str, team2: str) -> dict:
-    """Series history between two teams, across every tournament."""
-    key = "|".join(sorted([team1, team2]))
-    cached = _CACHE["h2h"].get(key)
-    if cached and time.time() - cached["at"] < 600:
-        return cached["data"]
+def _pair(team1: str, team2: str) -> str:
+    return "|".join(sorted([team1, team2]))
 
-    if not _CACHE["all_tournaments"]:
+
+def _remember_pair(teams: list) -> None:
+    """These two played each other on a channel, so viewers may ask about them."""
+    if len(teams) == 2 and teams[0] != teams[1]:
+        pairs = {**_CACHE["pairs"], _pair(*teams): time.time()}
+        _CACHE["pairs"] = dict(sorted(pairs.items(), key=lambda p: -p[1])[:PAIRS_KEPT])
+
+
+def knows_team(team: str) -> bool:
+    if not _CACHE["rosters_at"]:
+        _memberships()
+    return any(name == team for _, name in _CACHE["team_rosters"])
+
+
+def h2h(team1: str, team2: str) -> dict | None:
+    """Series history between two teams, across every tournament. None for two teams that
+    did not just play on a channel: one answer costs a request per tournament, so not for
+    any names a visitor makes up."""
+    key = _pair(team1, team2)
+    if key not in _CACHE["pairs"]:
+        return None
+    with _H2H_LOCK:
+        cached = _CACHE["h2h"].get(key)
+        if cached and time.time() < cached["until"]:
+            return cached["data"]
+        data, whole = _read_h2h(team1, team2)
+        if not whole and cached:
+            data = cached["data"]
+        kept = {k: v for k, v in _CACHE["h2h"].items() if k in _CACHE["pairs"]}
+        _CACHE["h2h"] = {**kept, key: {
+            "until": time.time() + (H2H_TTL if whole else RETRY), "data": data}}
+        return data
+
+
+def _read_h2h(team1: str, team2: str) -> tuple[dict, bool]:
+    """The history, and whether every tournament answered."""
+    failed: list = []
+    if time.time() - _CACHE["all_tournaments_at"] > 3600:
         try:
             _CACHE["all_tournaments"] = _fetch("/api/tournaments")
+            _CACHE["all_tournaments_at"] = time.time()
         except Exception:  # noqa: BLE001
-            return {"team1": team1, "team2": team2, "series": []}
+            if not _CACHE["all_tournaments"]:
+                return {"team1": team1, "team2": team2, "series": []}, False
 
     def series_for(t: dict):
         tid = int(t["tournament_id"])
         try:
             data = _fetch(f"/api/tournament/{tid}/matches")
         except Exception:  # noqa: BLE001
+            failed.append(tid)
             return []
         found = []
         for s in data.get("matches") or []:
@@ -375,8 +451,7 @@ def h2h(team1: str, team2: str) -> dict:
     games.sort(key=lambda g: str(g.get("date") or ""), reverse=True)
     result = {"team1": team1, "team2": team2, "series": all_series,
               "games": games, "latest": latest}
-    _CACHE["h2h"][key] = {"at": time.time(), "data": result}
-    return result
+    return result, not failed
 
 
 def _latest_match(series: dict) -> dict | None:
@@ -444,19 +519,27 @@ def _latest_match(series: dict) -> dict | None:
     }
 
 
-def match_detail(match_id: str, tournament_id, team1: str, team2: str,
-                 date=None, score=None) -> dict | None:
-    if not match_id or not tournament_id or not team1 or not team2:
+def match_detail(match_id: str, team1: str, team2: str) -> dict | None:
+    """One game of the history of two teams that just played."""
+    history = h2h(team1, team2) or {}
+    game = next((g for g in history.get("games") or [] if g["matchId"] == match_id), None)
+    if not game:
         return None
-    series = {
-        "tournamentId": int(tournament_id),
-        "team1": team1,
-        "team2": team2,
-        "score": score,
-        "winner": None,
-        "games": [{"matchId": match_id, "gameDate": date, "t1Won": None}],
-    }
-    return _latest_match(series)
+    with _H2H_LOCK:
+        if match_id in _CACHE["details"]:
+            return _CACHE["details"][match_id]
+        detail = _latest_match({
+            "tournamentId": game["tournamentId"],
+            "team1": game["team1"],
+            "team2": game["team2"],
+            "score": game["seriesScore"],
+            "winner": None,
+            "games": [{"matchId": match_id, "gameDate": game["date"], "t1Won": None}],
+        })
+        if detail:
+            newest = list(_CACHE["details"].items())[-199:]
+            _CACHE["details"] = {**dict(newest), match_id: detail}
+        return detail
 
 
 def _team_name_for_players(players: list, tid, team1, team2) -> str | None:
@@ -636,6 +719,8 @@ def icon(team: str) -> tuple[bytes, str] | None:
     cached = _CACHE["icons"].get(slug)
     if cached and time.time() - cached["at"] < 3600:
         return cached["bytes"], cached["type"]
+    if time.time() - _CACHE["icon_miss"].get(slug, 0) < MISS_TTL:
+        return None
     url = f"{BASE}/icons/{slug}.png"
     req = urllib.request.Request(url, headers={"User-Agent": "TA-overlay/1.0"})
     try:
@@ -643,8 +728,9 @@ def icon(team: str) -> tuple[bytes, str] | None:
             body = resp.read()
             ctype = resp.headers.get("Content-Type") or "image/png"
     except Exception:  # noqa: BLE001
-        return None
-    if not body or not body.startswith(b"\x89PNG"):
+        body = b""
+    if not body.startswith(b"\x89PNG"):
+        _CACHE["icon_miss"][slug] = time.time()
         return None
     if FFMPEG:
         try:
@@ -742,6 +828,7 @@ def team_payloads(roster: list, existing: dict) -> dict:
             "logo": f"/stats/icon?team={urllib.parse.quote(team)}",
             "players": len(rids),
         }
+    _remember_pair([card["team"] for card in out.values()])
     return out
 
 
@@ -779,6 +866,8 @@ def attach(existing: dict, roster: list, champ_names: dict | None = None) -> Non
         if pair:
             resolved[side] = pair
             mappings[side] = mapping
+
+    _remember_pair([team for _, team in resolved.values()])
 
     snapshots: dict[int, dict] = {}
     for side, (tid, team) in resolved.items():

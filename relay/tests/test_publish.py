@@ -125,6 +125,7 @@ def relay(hub_url, tmp_path):
     Handler.auth = HubAuth(HubKeys(f"{hub_url}/jwks"), ISSUER)
     Handler.channels = channels
     Handler.limit = relay_module.RateLimit()
+    Handler.strangers = relay_module.RateLimit(relay_module.REFUSALS_PER_MINUTE)
     Handler.audit = AuditLog(str(tmp_path / "audit"))
     server, url = serve(Handler)
     yield Relay(url, Handler, tmp_path / "audit")
@@ -501,3 +502,20 @@ def test_refused_never_quotes_the_header() -> None:
         with pytest.raises(Refused) as caught:
             auth.verify_claim(header, A)
         assert caught.value.status == 401 and "a.b.c" not in caught.value.detail
+
+
+def test_a_flood_of_refusals_does_not_fill_the_disk(relay) -> None:
+    for _ in range(relay_module.REFUSALS_PER_MINUTE + 5):
+        refused(relay.publish(A, roster("Ahri"), "nonsense"), 401, "token_invalid")
+    assert len(relay.audit()) == relay_module.REFUSALS_PER_MINUTE
+    relay.publish(B, roster("Lux"), claim(A))  # somebody we know is always written down
+    assert relay.audit()[-1]["result"] == "not_permitted"
+
+
+def test_a_forgotten_old_bridge_does_not_replace_the_live_game(relay, monkeypatch) -> None:
+    assert relay.publish(A, roster("Ahri"), claim())[0] == 200
+    refused(relay.publish(A, {"connected": False}, LEGACY), 409, "claimed_by_other")
+    assert relay.state(A)[2] == roster("Ahri")
+    assert relay.publish(B, roster("Lux"), LEGACY)[0] == 200  # another channel
+    relay.handler.store._claimed[A] -= 61
+    assert relay.publish(A, roster("Lux"), LEGACY)[0] == 200
