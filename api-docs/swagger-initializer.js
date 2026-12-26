@@ -3,7 +3,7 @@
 window.onload = function () {
   var interactive = /[?&]try=1(?:&|$)/.test(location.search);
   window.ui = SwaggerUIBundle({
-    url: './openapi.yaml',
+    url: './openapi.yaml?v=2',
     dom_id: '#swagger-ui',
     deepLinking: true,
     docExpansion: 'list',

@@ -203,3 +203,20 @@ def test_the_riot_key_goes_to_riots_api_only(monkeypatch) -> None:
     riot_stats._get_json(f"{riot_stats.PLATFORM_BASE}/lol/x")
     riot_stats._get_json("https://ddragon.leagueoflegends.com/api/versions.json")
     assert list(sent.values()) == ["k", None]
+
+
+@pytest.mark.parametrize("team, file", [
+    ("Red Foxes", "Red_Foxes"),
+    ("BLIGHT: Ascendant", "BLIGHT__Ascendant"),  # one "_" for each character
+])
+def test_the_icon_is_asked_for_by_the_websites_file_name(monkeypatch, team, file) -> None:
+    asked = []
+
+    def urlopen(req, timeout):
+        asked.append(req.full_url)
+        raise OSError("down")
+
+    monkeypatch.setattr(tournament, "_CACHE", {"icons": {}, "icon_miss": {}})
+    monkeypatch.setattr(tournament.urllib.request, "urlopen", urlopen)
+    assert tournament.icon(team) is None
+    assert asked == [f"{tournament.BASE}/icons/{file}.png"]
