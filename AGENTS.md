@@ -23,6 +23,8 @@ overlay claim of a Twitch channel. The rules between the projects are in [the in
 
 - Code here follows the contract. A change to it is its own pull request in LeagueCastAssist, first.
 - Every Twitch channel has its own feed. Nothing of one channel may ever show on another.
+- If `../docs/SYSTEM-MAP.md` exists, this checkout sits in the shared workspace of all four projects. Read
+  `../AGENTS.md` too, but do not copy text from there into this public repository.
 - Publishing needs a claim token from the hub. There is no shared token.
 
 ## Current status
