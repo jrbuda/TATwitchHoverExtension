@@ -115,6 +115,7 @@ card, from `/stats/teams`.
 | `RELAY_URL` | `http://127.0.0.1:38040` | roster source, read for every channel |
 | `TA_HUB_CHANNELS_URL` | `http://127.0.0.1:38060/hub/channels` | which channels there are |
 | `TA_BROADCASTERS` | empty | `<twitch id>:<channel>,...`, the same value as the relay's |
+| `TA_EXTRA_TOURNAMENTS` | empty | tournament ids, `59,61`: keeps an older tournament's teams known while a match from it plays for Twitch's review |
 | `STATS_HOST` / `STATS_PORT` | `127.0.0.1` / `38041` | loopback behind Apache |
 | `MATCH_SAMPLE` | `20` | recent SR games per player |
 | `SEASON_MAX_GAMES` | `3000` | per-player cap |

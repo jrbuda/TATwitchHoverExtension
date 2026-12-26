@@ -220,3 +220,10 @@ def test_the_icon_is_asked_for_by_the_websites_file_name(monkeypatch, team, file
     monkeypatch.setattr(tournament.urllib.request, "urlopen", urlopen)
     assert tournament.icon(team) is None
     assert asked == [f"{tournament.BASE}/icons/{file}.png"]
+
+
+def test_an_older_tournament_can_be_kept(site, monkeypatch):
+    assert [t["tournament_id"] for t in tournament._tournaments()] == [1]
+    monkeypatch.setitem(tournament._CACHE, "tournaments", [])
+    monkeypatch.setattr(tournament, "EXTRA", frozenset({1, 11, 999}))
+    assert [t["tournament_id"] for t in tournament._tournaments()] == [1, 11]

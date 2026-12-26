@@ -80,14 +80,20 @@ our overlay host.
 >
 > **Please test on the review channel.** Each channel only ever shows its own match,
 > and only The Archives' channels have one. On any other channel the extension
-> shows "Waiting on the game to start…", which is correct. The review channel will be
-> live with a match during the stated window.
+> shows "Waiting on the game to start…", which is correct. The review channel is
+> https://www.twitch.tv/bigbuda.
+>
+> There is no tournament match during the review, so that channel plays a recording of
+> a real one from December 2026, over and over. The game client reads out the recording
+> the way it reads out a live match, so the extension gets the same data by the same
+> path as during a broadcast. When the match ends it starts again within a few minutes;
+> until then you see the "Waiting on the game to start" banner over the last match.
 >
 > Change log — v1.0.0 (first release):
 > - Five-tab champion hover card: Tournament, Champion, All, SoloQ, History.
 > - Live KDA/CS/level line from Riot's Live Client Data API.
 > - Team cards on the two top gold logo zones.
-> - Last-match fallback and a waiting state when no caster is publishing.
+> - Last-match fallback and a waiting state when no match is being published.
 >
 > Testing steps: open the review channel while live; accept the pre-release
 > disclosure if shown; hover any of the ten portraits down the left or right
@@ -112,13 +118,17 @@ our overlay host.
 > hovering, so nothing has to be clicked near the player controls, and cards always
 > open clear of the control bar.
 >
-> Reviewer availability for live data: <fill in, 9am–5pm PT>.
+> Live data for reviewers: around the clock on https://www.twitch.tv/bigbuda, for the
+> whole review. If the channel is offline or shows only a waiting screen, please write
+> to the support email and we will bring it back.
 
 ## Access
 
-- **Streamer Allowlist**: `TheArchivesLoL`, `thearchiveslol2`, `thearchiveslol3`. With a
-  non-empty list the extension is Invite Only and does not appear in the public directory.
-- **Testing Account Allowlist**: `bigbuda`, `UncoolBi`. The review channel must be on it.
+- **Streamer Allowlist**: `TheArchivesLoL`, `thearchiveslol2`, `thearchiveslol3`, `bigbuda`,
+  `MrMonstarTV`. With a non-empty list the extension is Invite Only and does not appear in
+  the public directory.
+- **Testing Account Allowlist**: `bigbuda`, `UncoolBi`, `TheArchivesLoL`. The review channel
+  must be on it.
 
 ## Review assets
 
