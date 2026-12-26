@@ -30,22 +30,7 @@ ids differ, say so and I'll map them in the adapter rather than change your data
   "portrait": "https://.../img/champion/Ahri.png"
 }
 
-// Champion  = ChampionSummary plus:
-{
-  "patch": "16.20.1",
-  "abilities": [
-    { "slot": "Passive", "name": "Essence Theft", "icon": "https://...",
-      "description": "Innate: ...", "cooldown": null, "cost": null },
-    { "slot": "Q", "name": "Orb of Deception", "icon": "https://...",
-      "description": "Ahri sends out and pulls back her orb...",
-      "cooldown": "7", "cost": "55" }
-  ],
-  "stats": {
-    "hp": 590, "hpPerLevel": 104, "armor": 21,
-    "attackDamage": 53, "moveSpeed": 330, "attackSpeed": 0.668
-  },
-  "tips": { "playingAs": ["..."], "playingAgainst": ["..."] }
-}
+// Champion: the same shape. Abilities, base stats and tips are not shown and not read.
 ```
 
 ### Field rules
@@ -55,11 +40,7 @@ ids differ, say so and I'll map them in the adapter rather than change your data
 | `id` | yes | Data Dragon id. Used as the cache key and in the URL. |
 | `name`, `title` | yes | Shown verbatim. `title` is lowercase ("the Nine-Tailed Fox"). |
 | `roles` | no | Up to 2 shown as tags. |
-| `portrait`, `icon` | no | **Absolute HTTPS URLs.** A missing or 404 icon degrades to the slot letter rather than a broken image. |
-| `abilities[].slot` | yes | Exactly `Passive`, `Q`, `W`, `E`, `R`. Any other value is dropped. |
-| `abilities[].description` | yes | Plain text. HTML is stripped on our side, so sending it is fine but pointless. |
-| `cooldown`, `cost` | no | Strings or numbers; shown as-is. |
-| `stats` | no | Missing stats render as `-`. |
+| `portrait` | no | **Absolute HTTPS URL.** A missing or 404 portrait degrades to the initials rather than a broken image. |
 
 ## Two things we need from you
 

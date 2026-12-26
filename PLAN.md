@@ -1,26 +1,8 @@
 # Champion Hover for Twitch — POC Plan
 
-## POC status
-
-**Built and verified locally.** See [README.md](README.md) to run it.
-
-| Phase | State |
-|---|---|
-| P0 — hotspots, adapters, UI, browser preview | **done** |
-| P1 — group website adapter | **code written**, blocked on their CORS + endpoint |
-| P2 — Twitch dev console, Local Test | **not started** |
-| P3 — Hosted Test → Review → Release | **not started** |
-
-Relay deployment and TLS are **done** (`https://overlay.budaslounge.com`), so P2 is now only
-the Twitch-console work plus the two channel questions.
-
-Verified: hotspot positions (drawn back over the artwork, `out/hotspot-verify.png`), overlay
-transparency, live Data Dragon fetch (173 champions, patch 16.20.1, `ACAO: *`), hit areas
-non-overlapping, the five-tab stats card rendering, and the extension zip building.
-
-Pointer events are **verified on a real channel** (all ten slots including red-3..red-5, plus
-both top team zones). The viewer-disclosure question is **resolved**: Twitch's Extensions
-Manager says test disclosures disappear once the extension is released.
+> **Historical.** This is the plan from before anything was built, kept for its reasoning and measurements.
+> Its status, data contract and "not planned yet" parts are out of date. For today's state read
+> [README.md](README.md) and [docs/TWITCH-PRESUBMIT.md](docs/TWITCH-PRESUBMIT.md).
 
 ## Goal
 

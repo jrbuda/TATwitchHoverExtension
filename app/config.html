@@ -13,7 +13,9 @@
   broadcaster staring at a blank iframe.
 
   No inline script: Twitch's CSP forbids it. Styles are allowed inline.
+  The Extension Helper has to be the first script of every page (policy 2.9).
 -->
+<script src="https://extension-files.twitch.tv/helper/v1/twitch-ext.min.js"></script>
 <style>
   :root { color-scheme: dark; }
   html, body { height: 100%; }
@@ -49,16 +51,18 @@
        currently serving.</p>
     <p>Activate it as a <b>Video &ndash; Fullscreen</b> overlay. Viewers then hover
        the champion portraits down the left and right edges of the broadcast for
-       abilities and live player stats.</p>
+       live player stats, tournament record, ranked standing and recent games, and the
+       team logos at the top for team cards.</p>
   </div>
 
   <div class="card">
     <p><b>If no cards appear</b></p>
     <ol>
       <li>Make sure the broadcast is live &mdash; overlays only render while live.</li>
-      <li>If the audience sees the red &ldquo;Live match data unavailable&rdquo; banner,
-          the caster&rsquo;s overlay app is not publishing. It falls back to a demo
-          roster on purpose rather than showing stale data.</li>
+      <li>If the audience sees the gold &ldquo;Waiting on the game to start&rdquo; banner,
+          no game is being published for this channel. In LeagueCastAssist, claim the
+          channel with <b>Overlay</b> ticked and spectate the game. Until then the cards
+          show the last match, labelled as such.</li>
     </ol>
   </div>
 

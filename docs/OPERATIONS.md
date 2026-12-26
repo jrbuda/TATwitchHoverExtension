@@ -31,14 +31,7 @@ stays out of the browser, and you can cache/fail soft. The response should add
 a `tournament` object to the existing player payload. If that object needs new
 UI, that part is a reviewed extension version.
 
-Questions to settle with the other dev:
-
-- identity: Riot `puuid` vs Riot ID vs a tournament player id
-- team/roster ids, tournament id, season/split id
-- auth: server-to-server token, source IP allowlist, TLS
-- timeout and failure behaviour; what the card shows when their API is down
-- freshness and cache TTL
-- which stats are public under Riot's API terms
+This is how the tournament data works today; see [stats/README.md](../stats/README.md#tournament-stats).
 
 ### Day-to-day workflow
 
@@ -54,9 +47,6 @@ python tools/build_exe.ps1            # for caster app changes
 Deploy server changes to `/opt/the-archives/`, then restart
 `ta-stats.service` and/or `the-archives-relay.service`. For app changes, upload
 the zip in the Twitch console, run Hosted Test, then submit/release.
-
-**Commit before handing the repo to another dev.** The working tree currently
-contains all of this work uncommitted.
 
 ---
 
@@ -89,27 +79,18 @@ so there is nothing to hand out, and access ends with their role.
 
 ### Concurrent streams
 
-The relay supports named channels, but the extension still always asks for
-`channel=default`, and `stats/riot_stats.py` watches only `default`. That is
-fine for one live stream at a time. For multiple simultaneous casts you need
-per-channel routing: the extension requests its Twitch `channelId`, the bridge
-publishes with `--channel <id>`, and the stats watcher runs per channel. That
-is a feature, not a config toggle.
-
-### LeagueCastAssist later
-
-LCA would publish `MatchState` to the relay (the spec is in
-`LEAGUECASTASSIST-INTEGRATION.md`), replacing the bridge as the caster-side
-publisher. The exe then becomes optional. Nothing here depends on LCA yet.
+Each Twitch channel has its own feed, so several casts can run at once without mixing. The extension asks
+with the broadcaster id Twitch gives it. Adding a channel is described in
+[relay/RELAY.md](../relay/RELAY.md#channels).
 
 ---
 
 ## 3. The channel
 
 `https://www.twitch.tv/thearchiveslol` can use the extension as soon as it is
-reviewed and released. The dev account owns the extension; the channel owner
+reviewed and released, and so can `thearchiveslol2` and `thearchiveslol3`. The dev account owns the extension; the channel owner
 or an editor activates it. For an **Invite Only** release, add the channel's
-numeric ID to the Streamer Allowlist **before** submitting for review; changing
+account to the Streamer Allowlist **before** submitting for review; changing
 that list after release requires another review. Viewers then see it while the
 channel is live, with no install.
 

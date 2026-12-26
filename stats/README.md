@@ -102,9 +102,8 @@ The payload addition:
 }
 ```
 
-The card's **Tournament** tab is the default. Team logo hover cards are not
-implemented yet; the measured top gold hit zones are documented in the API
-contract.
+The card's **Tournament** tab is the default. Hovering a team logo zone shows the team
+card, from `/stats/teams`.
 
 ## Environment
 
@@ -113,7 +112,9 @@ contract.
 | `RIOT_API_KEY` | — | required; server-side only |
 | `RIOT_PLATFORM` | `na1` | summoner/league/mastery calls |
 | `RIOT_REGION` | `americas` | account + match-v5 calls |
-| `RELAY_STATE_URL` | `http://127.0.0.1:38040/api/state?channel=default` | roster source |
+| `RELAY_URL` | `http://127.0.0.1:38040` | roster source, read for every channel |
+| `TA_HUB_CHANNELS_URL` | `http://127.0.0.1:38060/hub/channels` | which channels there are |
+| `TA_BROADCASTERS` | empty | `<twitch id>:<channel>,...`, the same value as the relay's |
 | `STATS_HOST` / `STATS_PORT` | `127.0.0.1` / `38041` | loopback behind Apache |
 | `MATCH_SAMPLE` | `20` | recent SR games per player |
 | `SEASON_MAX_GAMES` | `3000` | per-player cap |
@@ -128,7 +129,7 @@ not persisting anything.
 
 ## What it returns
 
-`GET /stats/player?riotId=Name%23TAG`:
+`GET /stats/player?channel=<name>&riotId=Name%23TAG` (the extension sends `broadcaster=<id>` instead):
 
 ```jsonc
 {

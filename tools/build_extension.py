@@ -56,6 +56,22 @@ def config_with_data_url(source: str, data_url: str) -> str:
     return new
 
 
+# Twitch policy 2.9: the first script of every front-end page.
+HELPER = "https://extension-files.twitch.tv/helper/v1/twitch-ext.min.js"
+SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script>", re.I | re.S)
+
+
+def check_page(rel: str, html: str) -> None:
+    """Stops the build for what a Twitch review rejects outright."""
+    scripts = SCRIPT_RE.findall(html)
+    if not scripts or f'src="{HELPER}"' not in scripts[0][0]:
+        sys.exit(f"{rel}: the Twitch Extension Helper must be the first script")
+    if any("src=" not in attributes or body.strip() for attributes, body in scripts):
+        sys.exit(f"{rel}: inline scripts are blocked by Twitch's CSP")
+    if re.search(r"<iframe\b|\son\w+\s*=", html, re.I):
+        sys.exit(f"{rel}: iframes and inline event handlers are not allowed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -100,6 +116,9 @@ def main():
                     skipped.append(rel)
                     continue
 
+                if rel.endswith(".html"):
+                    with open(full, encoding="utf-8") as fh:
+                        check_page(rel, fh.read())
                 if rel == CONFIG_REL:
                     zf.writestr(rel, production_config)
                 else:
