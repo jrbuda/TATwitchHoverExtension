@@ -10,12 +10,9 @@ function shapeOk(c) {
   const problems = [];
   if (!c.id) problems.push('id');
   if (!c.name) problems.push('name');
-  if (!Array.isArray(c.abilities)) problems.push('abilities[]');
-  if (!c.abilities.some(a => a.slot === 'Passive')) problems.push('passive');
-  if (!['Q', 'W', 'E', 'R'].every(s => c.abilities.some(a => a.slot === s))) {
-    problems.push('Q/W/E/R');
-  }
-  if (!c.stats || c.stats.hp === undefined) problems.push('stats.hp');
+  if (!c.title) problems.push('title');
+  if (!Array.isArray(c.roles)) problems.push('roles[]');
+  if (c.portrait === undefined) problems.push('portrait');
   return problems;
 }
 
@@ -51,16 +48,12 @@ function shapeOk(c) {
     for (const id of ['Ahri', 'Jax', 'Kaisa', 'Thresh']) {
       const d = await TA.sources.ddragon.detail(id);
       const problems = shapeOk(d);
-      const abilities = d.abilities.map(a => a.slot).join('/');
-      console.log(
-        `${problems.length ? 'FAIL' : 'ok  '} ${id.padEnd(8)} ` +
-        `abilities=${abilities.padEnd(14)} ` +
-        `hp=${d.stats.hp} ad=${d.stats.attackDamage} ms=${d.stats.moveSpeed} ` +
-        `patch=${d.patch} portrait=${d.portrait ? 'yes' : 'NO'}`
-      );
-      if (problems.length) { console.log('     problems:', problems.join(', ')); failures++; }
-      const q = d.abilities.find(a => a.slot === 'Q');
-      if (q) console.log(`     Q: ${q.name} | cd=${q.cooldown} cost=${q.cost} | icon=${q.icon ? 'yes' : 'no'}`);
+      console.log(`${problems.length ? 'FAIL' : 'ok  '} ${id.padEnd(8)} ${d.name}, ${d.title}` +
+        ` [${d.roles.join('/')}] portrait=${d.portrait ? 'yes' : 'NO'}`);
+      if (problems.length || !d.portrait) {
+        console.log('     problems:', problems.join(', ') || 'no portrait');
+        failures++;
+      }
     }
   } catch (e) {
     console.log('FAIL ddragon:', e.message);
@@ -71,7 +64,7 @@ function shapeOk(c) {
   try {
     const d = await TA.sources.stub.detail('Ahri');
     const problems = shapeOk(d);
-    console.log(`${problems.length ? 'FAIL' : 'ok  '} stub/${d.id} abilities=${d.abilities.length}`);
+    console.log(`${problems.length ? 'FAIL' : 'ok  '} stub/${d.id}`);
     if (problems.length) { console.log('     problems:', problems.join(', ')); failures++; }
   } catch (e) {
     console.log('FAIL stub:', e.message);

@@ -15,6 +15,8 @@
   var CARD_WIDTH = 540;
   var TEAM_CARD_WIDTH = 600;
   var CARD_ANCHOR = 92;    /* fixed px from card top to slot centre */
+  var CARD_TALLEST = 530;  /* the History tab with ten games */
+  var CONTROLS = 80;       /* screen px at the bottom that belong to Twitch's player controls */
 
   function el(tag, cls, parent) {
     var n = document.createElement(tag);
@@ -55,6 +57,7 @@
       var statsTimers = {};
       var statsPollCount = {};
       var hideTimer = null;
+      var scale = 1;
 
       var canvas = el('div', 'ta-canvas', stage);
       canvas.id = 'ta-canvas';
@@ -205,7 +208,11 @@
         /* Anchor the header to the slot instead of centring the whole card:
            switching tabs changes the card height, and a centred card would
            move its own controls under the cursor. */
-        var top = Math.max(10, slot.hit.y + slot.hit.h / 2 - CARD_ANCHOR);
+        var top = slot.hit.y + slot.hit.h / 2 - CARD_ANCHOR;
+        /* Stay above the player controls. Room is left for the tallest tab whichever
+           one is open, for the same reason: the tabs must not move. */
+        var floor = DESIGN.h - CONTROLS / scale;
+        top = Math.max(10, Math.min(top, floor - Math.max(CARD_TALLEST, card.offsetHeight)));
         card.style.left = left + 'px';
         card.style.top = top + 'px';
       }
@@ -427,6 +434,7 @@
         var W = stage.clientWidth;
         var H = stage.clientHeight;
         var k = Math.min(W / DESIGN.w, H / DESIGN.h);
+        scale = k || 1;
         canvas.style.transform = 'scale(' + k + ')';
         canvas.style.left = ((W - DESIGN.w * k) / 2) + 'px';
         canvas.style.top = ((H - DESIGN.h * k) / 2) + 'px';

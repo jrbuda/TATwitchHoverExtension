@@ -1,8 +1,7 @@
 # What I need you to test
 
-Three tests, in order of value. **A** takes five minutes and tells us whether the idea works
-at all. **B** answers the one question that could invalidate the geometry. **C** is the Twitch
-work and is a real chunk of setup.
+Three tests. **A** checks the overlay in OBS, **B** the alignment with the game, **C** the extension on
+Twitch.
 
 Do them in order — B is wasted effort if A fails.
 
@@ -62,6 +61,9 @@ slot" — that is expected. It should match the champion actually in that slot.
 
 **Question:** do the hotspots actually land on the portraits at your production settings?
 
+**Passed on 25 December 2026** with a replay at 2560x1440, borderless, replay HUD scale 1.0, patch 16.24:
+every slot covers its panel, and the order matches the HUD. Repeat it for a producer with another HUD scale.
+
 This is the measurement that matters. Everything is built on coordinates derived from your
 frame artwork, and the artwork is only correct if the game client puts its portraits where the
 artwork expects.
@@ -110,72 +112,9 @@ the largest operational risk in the whole plan.
 
 ## Test C — Twitch Local Test
 
-**Resolved:** Twitch's Extensions Manager Access tab states that test disclosures "will
-disappear once the extension is released." No viewer opt-in remains after release, including
-Invite Only. No separate channel test is needed for this.
-
-**Pointer events are done.** The owner tested every hotspot on a live channel, including
-red-3..red-5 and both top team zones; all work and the player controls still work. Do not
-re-test this unless the hotspot map or HUD assumptions change.
-
-### Effort warning
-
-This needs a Twitch developer account, an extension created in the dev console, and the assets
-served over **HTTPS** — a Local Test version still requires a Testing Base URI. So it means
-either a tunnel (cloudflared/ngrok) or a self-signed cert. Budget an hour, and it is worth
-doing together rather than solo.
-
-### What the docs already answer (checked 2026-11-30, pointer events verified 2026-12-10)
-
-- **No viewer opt-in for a released overlay.** The channel owner activates the extension, and
-  Twitch Help says extensions in the video player "can be minimized but not disabled by a
-  viewer". The Extensions Manager Access tab states test disclosures disappear once the
-  extension is released.
-- **Player controls sit on top.** Verified on a real channel: the overlay renders below the
-  controls, and all hotspots, including red-3..red-5, receive hover.
-
-### Console fields that are not optional (policy)
-
-- **Allowlist for URL Fetching Domains**: `https://overlay.budaslounge.com` **and**
-  `https://ddragon.leagueoflegends.com` (the overlay fetches patch and champion JSON from it).
-- **Allowlist for Image Domains**: `https://ddragon.leagueoflegends.com` (portraits, ability
-  icons). Without it every image falls back to initials and slot letters.
-- If the resolved-tooltip work lands before submission, also add
-  `https://raw.communitydragon.org` and `https://cdn.communitydragon.org` to **both** lists.
-  The allowlists freeze when the version is submitted for review.
-- List every fetched URL in the submission notes (policy 2.12).
-- The Extension Helper is already the first script in `overlay.html`, as policy 2.9 requires.
-
-### Prerequisite
-
-A Twitch account with **2FA enabled** — the dev console will not let you create an extension
-without it. Ideally the account that owns your group's channel.
-
-**The HTTPS half is already done.** The relay is live at `https://overlay.budaslounge.com`,
-and the zip in `dist/the-archives-overlay.zip` already points its data URL there. Use
-`https://overlay.budaslounge.com/` as the **Testing Base URI**. You only need a tunnel if you
-want to test local, un-deployed code.
-
-### Sketch
-
-1. `dev.twitch.tv/console/extensions` → **Create Extension**.
-2. Type: **Video – Fullscreen**.
-3. Upload `dist/the-archives-overlay.zip` (rebuild with `python tools/build_extension.py`).
-4. Viewer path and fullscreen path: `overlay.html`.
-5. Testing Base URI: `https://overlay.budaslounge.com/`.
-6. Extensions Manager on your channel → add the extension → **Activate**.
-7. Open your own channel and hover the portraits.
-
-### Before you spend the hour
-
-Pointer events are already verified. This test is now only about the pre-release disclosure and
-whether it survives an Invite Only release.
-
-### Send me
-
-Whether a normal viewer sees a disclosure before the overlay works, what it looks like, and
-whether it is still shown after approval/release on the Invite Only build. Pointer events and
-player controls are already verified.
+Local Test is done: pointer events work on every hotspot, and released overlays need no viewer opt-in. What is
+left is the Hosted Test list in [docs/TWITCH-PRESUBMIT.md](docs/TWITCH-PRESUBMIT.md#hosted-test). The console
+fields are in [TWITCH-LAUNCH.md](TWITCH-LAUNCH.md).
 
 ---
 

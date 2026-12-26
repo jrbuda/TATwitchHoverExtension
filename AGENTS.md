@@ -31,7 +31,8 @@ overlay claim of a Twitch channel. The rules between the projects are in [the in
 |---|---|
 | Overlay UI (hotspots, hover card) | Built, verified against the artwork |
 | Hotspot map | Portraits from the artwork; square hit areas fitted to the 1080p spectator HUD |
-| Live data via `bridge.py` (caster's PC) | Built, tested end to end |
+| Local OBS overlay via `bridge.py` | Built, tested on a real replay (patch 16.24) |
+| Live data for viewers | Published by LCA, not by the bridge |
 | Public relay `relay/relay.py` | Built, tested end to end |
 | Player history (`stats/riot_stats.py`) | **Deployed**; warms per match, then streams ranked season in-match |
 | Caster-facing `.exe` | Built, verified |
@@ -65,14 +66,12 @@ it). Do not re-open this question.
 League spectator client                       (Riot's, on the caster's PC)
    https://127.0.0.1:2999/liveclientdata/allgamedata
         │  self-signed cert, no CORS headers
-        ▼
-   bridge.py            caster's PC          serves the overlay + normalises live data
+        ├── bridge.py   caster's PC          serves the overlay + normalises live data
+        │        └────► http://127.0.0.1:8770/overlay.html   (OBS Browser Source)
         │
-        ├──────────────► http://127.0.0.1:8770/overlay.html   (OBS Browser Source)
-        │
-        │  POST /api/publish  every 5s, Bearer token
-        ▼
-   relay/relay.py       public server, 24/7  in-memory roster, ETag, stale detection
+        └── LCA         producer's PC        POST /api/publish  every 5s, hub claim token
+                 ▼
+   relay/relay.py       public server, 24/7  one in-memory roster per channel, stale detection
         │
         ├──────────────► stats/riot_stats.py  (loopback, /stats)  Riot API, warmed per match
         │
@@ -104,7 +103,7 @@ the audience gets the feature.** Do not confuse these; it is the easiest mistake
 ## Repo layout
 
 ```
-bridge.py               reads the live game, serves the overlay, publishes to the relay
+bridge.py               reads the live game, serves the overlay to OBS; does not publish
 Start Overlay.bat       runs bridge.py for Python users
 relay/
   relay.py              the public relay
@@ -224,10 +223,12 @@ These each broke something once. Do not "simplify" them away.
 3. **Twitch CSP forbids inline scripts and inline event handlers.** No `onclick=` attributes,
    no `<script>` blocks with content. Attach listeners in JS.
 
-4. **The card opts into pointer events because it owns data tabs.** It still sits below
+4. **The open card opts into pointer events because it owns data tabs.** A closed card must not:
+   it is only transparent, and would catch the mouse over the video. It still sits below
    Twitch's player controls, so it cannot cover them; but clicks inside the card rectangle no
    longer reach the video surface (click-to-pause is lost there). Keep the rectangle as small
-   as practical and never let it reach the player-control strip.
+   as practical and never let it reach the player-control strip (80 screen px at the bottom;
+   `placeCard` keeps it out).
 
 5. **Only the hotspots and the card opt back in** to pointer events. Everything else in the
    overlay is `pointer-events: none`.
@@ -326,17 +327,10 @@ something viewers or producers need to know.
 
 ## Open work, in priority order
 
-1. **Create the Twitch extension** (owner-only, needs 2FA):
-   `dev.twitch.tv/console/extensions` → Create → **Video – Fullscreen** → viewer path and
-   fullscreen path `overlay.html` → identity link **No** → chat **No**.
-2. **Run Local/Hosted Test against `https://overlay.budaslounge.com/`** on the live review
-   channel with a real game, the bridge publishing and stats warmed. Pointer events and the
-   viewer-disclosure question are settled; do not re-test them.
-3. Verify hotspot alignment against a real game at 1080p and 1440p — this validates the
-   assumption that all producers use a consistent HUD scale.
-4. Then, and only then, consider: resolved ability tooltips (the group's other project has
-   reusable placeholder-resolution logic), PubSub push instead of polling, player items on the
-   card.
+1. **Go-live settings, then submit.** The list is in [docs/TWITCH-PRESUBMIT.md](docs/TWITCH-PRESUBMIT.md).
+2. **Hosted Test** on the review channel with LCA publishing. Pointer events and the viewer-disclosure
+   question are settled; do not re-test them.
+3. Then, and only then, consider: PubSub push instead of polling, player items on the card.
 
 ## Do not
 

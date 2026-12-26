@@ -4,8 +4,7 @@ Copy-ready values for the Extension Manager. Keep this in sync with the actual
 build; the legal pages are served at the URLs below.
 
 > **Read [TWITCH-PRESUBMIT.md](TWITCH-PRESUBMIT.md) first.** Abilities are
-> intentionally de-scoped from v1 — do not re-add them. The no-live-data
-> fallback is fixed, and the screenshots still need a re-capture.
+> intentionally de-scoped from v1 — do not re-add them.
 
 ## Basics
 
@@ -26,6 +25,7 @@ build; the legal pages are served at the URLs below.
 | Privacy Policy URL | `https://overlay.budaslounge.com/legal/privacy.html` |
 | EULA / ToS URL | `https://overlay.budaslounge.com/legal/terms.html` |
 | Support Email | set in the Twitch console |
+| Mobile | not enabled |
 
 ## Description
 
@@ -36,8 +36,8 @@ build; the legal pages are served at the URLs below.
 > team-logo zones at the top for the team's tournament standing and roster. The
 > card is a tooltip: it does not block the Twitch player controls.
 >
-> Data comes from Riot's Live Client Data API via the caster's PC, a small
-> public relay, and Riot's public Data Dragon and Match APIs. Viewers install
+> Data comes from the game on the producer's PC, our own server, Riot's public
+> APIs and The Archives' tournament site. Viewers install
 > nothing and are not asked to sign in. The extension does not request an
 > identity link or chat permissions.
 >
@@ -65,10 +65,23 @@ our overlay host.
 > build step and no obfuscation. No viewer account, identity link or chat
 > permission. Viewer-side origins are `https://overlay.budaslounge.com` and
 > `https://ddragon.leagueoflegends.com`; team logos are proxied by the overlay
-> host. Live match data depends on a broadcaster-side Python bridge that
-> publishes to the relay; viewers never run it. A live game is required for real
-> data, so the review channel will be live and publishing during the stated
-> window.
+> host. Every URL the front end fetches (GET only):
+>
+> - `https://overlay.budaslounge.com/api/state` (who is playing, every 2 s)
+> - `https://overlay.budaslounge.com/stats/player`, `/stats/teams`, `/stats/h2h`,
+>   `/stats/h2h-match` (statistics)
+> - `https://overlay.budaslounge.com/stats/icon` (team logo images)
+> - `https://ddragon.leagueoflegends.com/api/versions.json` and
+>   `/cdn/<patch>/data/en_US/champion.json` (champion names)
+> - `https://ddragon.leagueoflegends.com/cdn/<patch>/img/champion/` (portraits)
+>
+> The live match is published by our producers with their own desktop program;
+> viewers never run it.
+>
+> **Please test on the review channel.** Each channel only ever shows its own match,
+> and only The Archives' channels have one. On any other channel the extension
+> shows "Waiting on the game to start…", which is correct. The review channel will be
+> live with a match during the stated window.
 >
 > Change log — v1.0.0 (first release):
 > - Five-tab champion hover card: Tournament, Champion, All, SoloQ, History.
@@ -92,34 +105,25 @@ our overlay host.
 > Data without a live game: the relay keeps the last connected roster and the
 > extension labels it "Last match" with a gold "Waiting on the game to start"
 > banner. With no previous roster it shows a compact waiting card. That is the
-> designed fallback, not an error. The bridge is a broadcaster-side tool and is
-> not downloaded by viewers.
+> designed fallback, not an error.
+>
+> The hover areas lie over what the game itself draws at the edge of the picture:
+> player portraits left and right, team logos at the top. They only react to
+> hovering, so nothing has to be clicked near the player controls, and cards always
+> open clear of the control bar.
 >
 > Reviewer availability for live data: <fill in, 9am–5pm PT>.
 
 ## Access
 
-- **Streamer Allowlist**: add the numeric ID of `thearchiveslol` (and any
-  other tournament channels) before submitting. With a non-empty list the
-  extension is Invite Only and will not appear in the public directory.
-- **Testing Account Allowlist**: add the accounts used for Local/Hosted Test.
+- **Streamer Allowlist**: `TheArchivesLoL`, `thearchiveslol2`, `thearchiveslol3`. With a
+  non-empty list the extension is Invite Only and does not appear in the public directory.
+- **Testing Account Allowlist**: `bigbuda`, `UncoolBi`. The review channel must be on it.
 
 ## Review assets
 
-- Logo 100×100: `brand/twitch-logo-100-opaque.png` (opaque variant)
-- Taskbar 24×24: `brand/twitch-taskbar-24-opaque.png` (opaque variant)
-- Discovery 300×200: `brand/twitch-discovery-300x200.png`
-- Screenshot 1024×768: **re-capture** — the current files predate the tabbed
-  card and show a UI that no longer exists. See `TWITCH-PRESUBMIT.md`.
+The files are listed in [TWITCH-PRESUBMIT.md](TWITCH-PRESUBMIT.md#images).
 
 ## Before submitting
 
-1. Host the privacy/terms pages at the URLs above.
-2. Confirm the Streamer Allowlist contains the channel ID.
-3. Run Local Test and Hosted Test on the real channel.
-4. Check the extension description does not imply Twitch or Riot endorsement.
-5. Keep the review channel live during the review window where possible.
-6. Fill in the reviewer availability with specific dates/times when the channel
-   is live and the bridge is publishing.
-7. Confirm the Support Email is set and the Author Email verification link was
-   clicked.
+Work through [TWITCH-PRESUBMIT.md](TWITCH-PRESUBMIT.md).

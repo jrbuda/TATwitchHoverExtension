@@ -1,11 +1,7 @@
 /* ==========================================================================
    Champion data sources. Every adapter returns the same normalised shape:
 
-     summary : { id, name, title, roles[], portrait }
-     detail  : summary + { patch, abilities[], stats{}, tips{} }
-
-   abilities[]: { slot: 'Passive'|'Q'|'W'|'E'|'R', name, icon, description,
-                  cooldown, cost }
+     { id, name, title, roles[], portrait }
 
    See DATA_CONTRACT.md for what we need the group website to serve.
    ========================================================================== */
@@ -16,20 +12,6 @@
   var TA = (window.TA = window.TA || {});
   var DDRAGON = 'https://ddragon.leagueoflegends.com';
   var LOCALE = 'en_US';
-
-  function stripTags(html) {
-    if (!html) return '';
-    return String(html)
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<[^>]+>/g, '')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/\n{2,}/g, '\n')
-      .trim();
-  }
 
   function initials(name) {
     return String(name || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?';
@@ -46,14 +28,12 @@
 
   var sources = {};
   TA.sources = sources;
-  TA.stripTags = stripTags;
   TA.initials = initials;
 
   /* ------------------------------------------------------- Data Dragon --- */
 
   var ddVersion = null;
   var ddList = null;
-  var ddDetail = {};
   var ddNameIndex = null;
 
   sources.ddragon = {
@@ -86,63 +66,9 @@
       return ddList;
     },
     detail: async function (id) {
-      if (ddDetail[id]) return ddDetail[id];
-      await this.list();
-      var r = await fetch(DDRAGON + '/cdn/' + ddVersion + '/data/' + LOCALE +
-                          '/champion/' + encodeURIComponent(id) + '.json');
-      if (!r.ok) throw new Error('champion/' + id + ' -> HTTP ' + r.status);
-      var j = await r.json();
-      var c = j.data[id];
-      if (!c) throw new Error('champion/' + id + ' not in Data Dragon');
-
-      var abilities = [];
-      if (c.passive) {
-        abilities.push({
-          slot: 'Passive',
-          name: c.passive.name,
-          icon: c.passive.image
-            ? DDRAGON + '/cdn/' + ddVersion + '/img/passive/' + c.passive.image.full
-            : null,
-          description: stripTags(c.passive.description),
-          cooldown: null,
-          cost: null
-        });
-      }
-      ['Q', 'W', 'E', 'R'].forEach(function (slot, i) {
-        var s = (c.spells || [])[i];
-        if (!s) return;
-        abilities.push({
-          slot: slot,
-          name: s.name,
-          icon: s.image ? DDRAGON + '/cdn/' + ddVersion + '/img/spell/' + s.image.full : null,
-          description: stripTags(s.description),
-          cooldown: (s.cooldown && s.cooldown[0]) || null,
-          cost: (s.cost && s.cost[0]) || null
-        });
-      });
-
-      var st = c.stats || {};
-      var out = {
-        id: c.id,
-        key: c.key,
-        name: c.name,
-        title: c.title,
-        roles: c.tags || [],
-        portrait: DDRAGON + '/cdn/' + ddVersion + '/img/champion/' + c.image.full,
-        patch: ddVersion,
-        abilities: abilities,
-        stats: {
-          hp: st.hp,
-          hpPerLevel: st.hpperlevel,
-          armor: st.armor,
-          attackDamage: st.attackdamage,
-          moveSpeed: st.movespeed,
-          attackSpeed: st.attackspeed
-        },
-        tips: {}
-      };
-      ddDetail[id] = out;
-      return out;
+      var champ = (await this.list()).filter(function (c) { return c.id === id; })[0];
+      if (!champ) throw new Error('champion/' + id + ' not in Data Dragon');
+      return champ;
     },
 
     /* Resolve a live-client champion display name to a Data Dragon id.
@@ -165,35 +91,13 @@
   var STUB_NAMES = ['Aurelion', 'Brann', 'Corvin', 'Dahlia', 'Ezek',
                     'Fiora', 'Grimm', 'Halia', 'Ilya', 'Juno'];
 
-  function stubChampion(id, i) {
-    var hue = (i * 41) % 360;
+  function stubChampion(id) {
     return {
       id: id,
       name: id,
       title: 'offline placeholder',
       roles: ['Stub'],
-      portrait: null,
-      hue: hue,
-      patch: 'stub',
-      abilities: ['Passive', 'Q', 'W', 'E', 'R'].map(function (s) {
-        return {
-          slot: s,
-          name: s + ' slot',
-          icon: null,
-          description: 'Placeholder data - no network. Slot ' + s + ' for ' + id + '.',
-          cooldown: null,
-          cost: null
-        };
-      }),
-      stats: {
-        hp: 500 + i * 22,
-        hpPerLevel: 90,
-        armor: 20 + i,
-        attackDamage: 50 + i * 2,
-        moveSpeed: 330,
-        attackSpeed: 0.65
-      },
-      tips: {}
+      portrait: null
     };
   }
 
@@ -207,8 +111,7 @@
       });
     },
     detail: async function (id) {
-      var i = Math.max(0, STUB_NAMES.indexOf(id));
-      return stubChampion(id, i);
+      return stubChampion(id);
     }
   };
 

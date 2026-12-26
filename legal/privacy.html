@@ -26,7 +26,7 @@
 <body>
 <main>
   <h1>Privacy Notice</h1>
-  <div class="sub">The Archives Champion Hover &middot; effective 30 November 2026</div>
+  <div class="sub">The Archives Champion Hover &middot; effective 25 December 2026</div>
 
   <p>This notice covers the Twitch extension <strong>The Archives Champion Hover</strong>,
      the relay at <code>overlay.budaslounge.com</code>, and its per-match stats service.</p>
@@ -37,9 +37,10 @@
      identity link. We do not sell, rent, or share personal information.</p>
 
   <p>Twitch provides the extension with its standard opaque extension context (channel and
-     user identifiers plus a signed token) so the extension can confirm it is running on
-     Twitch. We keep that in memory for the session only; we do not log it, store it, or send
-     it to our servers.</p>
+     user identifiers plus a signed token). The extension sends us only the ID of the
+     <strong>channel being watched</strong>, so that it gets that channel's match and no
+     other. It says nothing about the viewer. The viewer's own identifiers and the token stay
+     in the browser's memory for the session; we never receive, log or store them.</p>
 
   <h2>What is processed</h2>
   <ul>
@@ -49,9 +50,12 @@
         It is not written to a database and is discarded when the match changes or the service
         restarts.</li>
     <li><strong>Operational logs.</strong> Our web server and CDN (Apache and Cloudflare)
-        record standard request information &mdash; IP address, user agent, path, timestamp and
-        response status &mdash; for security, abuse prevention and debugging. These logs are
-        not linked to a Twitch identity.</li>
+        record standard request information &mdash; IP address, user agent, path (which
+        includes the channel ID), timestamp and response status &mdash; for security, abuse prevention and debugging. These logs are
+        not linked to a viewer's Twitch identity.</li>
+    <li><strong>Producer audit log.</strong> When a member of our production team publishes a
+        match, we record who it was, the channel and the time, and keep that for 90 days.
+        Viewers never appear in it.</li>
     <li><strong>Internal alerting.</strong> Service health alerts are sent to a private Discord
         channel. They contain service status only, never viewer data.</li>
   </ul>
@@ -75,7 +79,7 @@
   <h2>Retention and security</h2>
   <p>Match data lives in memory for the duration of a match. Server logs are retained by the
      hosting providers under their normal retention settings. Traffic is served over HTTPS;
-     the publish token used by casters is kept server-side and is never sent to viewers.</p>
+     publishing a match needs a short-lived token that only our production team can get.</p>
 
   <h2>Children</h2>
   <p>The extension is not directed at children under 13 and we do not knowingly collect
@@ -92,8 +96,8 @@
   </div>
 
   <h2>Changes and contact</h2>
-  <p>If this practice changes &mdash; for example when the tournament website's API is added
-     &mdash; this notice will be updated before that change goes live. Questions:
+  <p>If this practice changes, this notice will be updated before that change goes live.
+     Questions:
      <a href="mailto:jrbuda01@gmail.com">jrbuda01@gmail.com</a>.</p>
 
   <footer>The Archives Champion Hover &middot; <a href="terms.html">Terms of Use</a></footer>

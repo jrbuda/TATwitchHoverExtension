@@ -3,10 +3,10 @@
 Viewers hover the champion portraits on the broadcast and get champion and player info.
 Nothing to install for them.
 
-**Status: working POC, deployed server-side.** Real champion and player data flows from the
-caster's bridge to a public relay at **`https://overlay.budaslounge.com`**, and the overlay
-renders it correctly from any origin. The remaining step is Twitch-side: the extension has not
-been created in the developer console, so it is not yet visible to a real audience.
+**Status: deployed, not yet submitted to Twitch.** The match flows from the producer's
+LeagueCastAssist (LCA) to the public relay at **`https://overlay.budaslounge.com`**, and the extension shows
+it. The extension exists in the developer console, in testing. What is left is in
+[docs/TWITCH-PRESUBMIT.md](docs/TWITCH-PRESUBMIT.md).
 
 ---
 
@@ -22,8 +22,7 @@ This matters, so it is first.
 
 So the OBS path is how we **verify and develop** this, and how a caster can keep a live
 reference on a second screen. It is **not** how the audience gets the feature. That only
-happens through the Twitch extension, which is built and ready to test but has not been
-submitted.
+happens through the Twitch extension, which has not been submitted for review yet.
 
 ---
 
@@ -64,32 +63,31 @@ headers. An OBS Browser Source *is* a browser, so it cannot either.
 normalises the payload, and re-serves it as plain JSON on `http://127.0.0.1:8770/api/state`
 with CORS enabled. It is read-only — it never touches the game, the lobby, or your account.
 
-For the Twitch extension there is a second hop, because **viewers' browsers cannot reach the
-caster's machine** (it is behind NAT). `relay/relay.py` runs on a public server and bridges
-that gap:
+The Twitch extension takes another way, because **viewers' browsers cannot reach the caster's
+machine** (it is behind NAT). LCA reads the same endpoint on the producer's PC and publishes it to
+`relay/relay.py` on a public server. The bridge does not publish.
 
 ```
 League spectator client
    https://127.0.0.1:2999   (self-signed cert, no CORS)
         │
         ▼
-   bridge.py                 polls every 2s, normalises, orders
+        ├── bridge.py        polls every 2s, normalises, orders
+        │        └────► http://127.0.0.1:8770/api/state   (OBS / local)
         │
-        ├─────────────► http://127.0.0.1:8770/api/state   (OBS / local)
+        └── LCA              POST every 5s, hub claim token
+                 ▼
+   relay.py  (public, 24/7)  one feed per Twitch channel, in memory
         │
-        │  POST every 5s, Bearer token
         ▼
-   relay.py  (public, 24/7)  in-memory, ETag, stale detection
-        │
-        ▼
-   https://your-host/api/state   (CORS)
+   https://your-host/api/state?broadcaster=<id>   (CORS)
         │
         ▼
    overlay.html              resolves champion names -> Data Dragon ids
 ```
 
-See **[relay/RELAY.md](relay/RELAY.md)** for deployment: TLS, systemd/NSSM, tokens, and how
-to point the caster and the extension at it.
+See **[relay/RELAY.md](relay/RELAY.md)** for deployment: TLS, systemd, the
+channel list, and how to point the extension at it.
 
 The bridge reports which champion is in which slot **in spectator HUD order** (top, jungle,
 mid, bottom, support), which is the order the hotspots expect. Getting that wrong is the
@@ -254,13 +252,11 @@ the relay status page. It is deliberately not repeated on every hover card.
 
 - **The audience still cannot see this.** It is not through Twitch review. See
   [Who can actually hover it](#who-can-actually-hover-it).
-- **Hit regions are verified** on a real channel: all ten champion slots (including red-3..red-5)
-  and both top team zones receive hover, and the player controls still work. **Do not re-test
-  this** unless the hotspot map or HUD assumptions change.
-- **Viewer disclosure is resolved:** test disclosures disappear once the extension is released,
-  so no viewer opt-in remains.
-- **The Twitch extension exists in the console** and is pre-review; the relay and its TLS are
-  live.
+- **Only listed channels get data.** The hub has to know the channel and `TA_BROADCASTERS` its Twitch id.
+  Any other channel shows "Waiting on the game to start".
+- **Hit regions are verified** on a real channel. **Do not re-test this** unless the hotspot map or
+  HUD assumptions change.
+- **CS on the live line moves in steps of ten.** Riot's local API reports it that way.
 - **The card is interactive** (data tabs), so clicks inside its rectangle
   no longer reach the video surface. It sits below Twitch's player controls and never covers
   them.

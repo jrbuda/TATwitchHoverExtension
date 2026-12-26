@@ -4,11 +4,11 @@ Everything up to the Twitch console is done. This is the remaining path, in orde
 exact console fields and who has to do what.
 
 > **Read [docs/TWITCH-PRESUBMIT.md](docs/TWITCH-PRESUBMIT.md) before Stage 6.** It covers the
-> remaining work — new screenshots and the Invite Only disclosure question. Abilities are
-> intentionally out of v1; do not re-add them.
+> remaining work and the go-live settings. Stages 1, 2 and 3 are done. Abilities are intentionally
+> out of v1; do not re-add them.
 
 **Already live:** relay at `https://overlay.budaslounge.com` (systemd, Apache, Cloudflare),
-TLS wildcard reused, extension zip built with that origin baked in, caster exe smoke-tested.
+TLS wildcard reused, extension zip built with that origin baked in.
 
 **Extension identifiers (public, not secrets):**
 
@@ -185,10 +185,9 @@ hover results, because they decide whether the geometry is viable as designed.
 
 ## Stage 4 — Hosted Test (you, 20 min)
 
-**The last match needs the new relay.** The new zip also works with the old relay, but then the
-previous match is usually gone seconds after a game ends. Upload the zip first, then update the
-relay as described in [relay/RELAY.md](relay/RELAY.md#updating-to-the-per-channel-relay).
-**Do not copy `relay.py` alone:** it no longer starts without its other files.
+The live relay already serves one feed per channel. A zip built before 21 December does not name
+its channel, so upload a new one. Every channel you test on must be in both lists, see
+[relay/RELAY.md](relay/RELAY.md#channels).
 
 1. `python tools/build_extension.py` → `dist/the-archives-overlay.zip`.
 2. Console → **Files** → **Upload Version Assets** → choose the zip. The zip root must contain
@@ -212,9 +211,9 @@ Required before you can submit:
 | General Category | **Extension for Games**. |
 | Game Category | **League of Legends**. |
 | Logo Image | `brand/twitch-logo-100-opaque.png` (100×100) |
-| Taskbar Icon Image | `brand/twitch-taskbar-24-opaque.png` (24×24; only used by video components, fill it anyway) |
+| Taskbar Icon Image | `brand/twitch-taskbar-24-book.png` (24×24) |
 | Discovery Image | `brand/twitch-discovery-300x200.png` (300×200, opaque) |
-| Screenshot Image | `brand/twitch-screenshot-1024x768.png` (full frame) and `brand/twitch-screenshot-closeup-1024x768.png` (readable close-up), both 4:3 |
+| Screenshot Image | the four numbered `brand/twitch-screenshot-*-1024x768.png` files, 4:3 |
 | EULA / ToS URL | `https://overlay.budaslounge.com/legal/terms.html` |
 | Privacy Policy URL | `https://overlay.budaslounge.com/legal/privacy.html` |
 | Support Email | set in the Twitch console |
@@ -244,39 +243,13 @@ Changing the Streamer Allowlist after release requires another review. Get the I
 Console → **Status** → **Submit for Review**. You need:
 
 - **Extension Review Channel URL** — the group channel.
-- **Walkthrough Guide and Change Log** — template below.
+- **Walkthrough Guide and Change Log** — in [docs/TWITCH-SUBMISSION.md](docs/TWITCH-SUBMISSION.md).
 
 Review is currently quoted at **8–14 days**. Game-integrated extensions are asked for reviewer
 availability **9 AM–5 PM PT** and a live channel; if the reviewer needs live League data, the
-caster has to be running the bridge and publishing during that window. The overlay does work
+producer has to be publishing with LCA during that window. The overlay does work
 without live data (last match + gold waiting banner), but say so explicitly in the walkthrough so a
 missing caster is not read as a broken extension.
-
-### Walkthrough draft
-
-> The Archives Champion Hover is a video-overlay extension for a League of Legends tournament
-> broadcast. When the channel is live, viewers hover the ten champion portraits drawn down the
-> left and right edges of the broadcast frame. A tooltip card opens beside the portrait with
-> the player's live KDA/CS/level, tournament record, ranked standing, champion pool and last
-> ten games.
->
-> Data flow: the caster's PC reads Riot's local Live Client Data API and publishes a small
-> roster JSON to `https://overlay.budaslounge.com/api/publish` every 5 s. Viewers' browsers poll
-> `https://overlay.budaslounge.com/api/state` (CORS enabled, no viewer identity, no cookies, no
-> accounts). Champion art comes from Data Dragon at `https://ddragon.leagueoflegends.com`.
->
-> To test without a live game: open the channel with the extension activated. If the relay has
-> a previous game it shows that roster with a gold "Waiting on the game to start — showing the
-> last match" banner and a **Last match** label; with no previous game it shows a compact
-> "Waiting on the game to start…" card. That is the designed fallback, not an error.
->
-> The hover targets and the card's own data tabs are interactive. The card sits below Twitch's
-> player controls and never covers them; clicks on the card body do not reach the video.
->
-> The Archives Champion Hover was created under Riot Games' "Legal Jibber Jabber" policy using
-> assets owned by Riot Games. Riot Games does not endorse or sponsor this project.
->
-> Reviewer availability for live data: _<fill in>_ (9 AM–5 PM PT).
 
 ---
 
@@ -303,13 +276,3 @@ Post-release checks:
   caster is streaming means the publish leg is failing; check the Overlay tab in LCA.
 - **Logs:** `journalctl -u the-archives-relay` and
   `/var/log/apache2/ta-overlay-error.log` on `192.168.1.9`.
-
----
-
-## What I need from you to finish the prep
-
-1. Channel login with 2FA (or you drive the console and I watch/supply text).
-2. The group's channel name + numeric account IDs for the two allowlists.
-3. A logo/wordmark, or approval to use a neutral placeholder.
-4. Sign-off on privacy policy and terms wording — these are legal statements about the group.
-5. A yes/no on Invite Only (recommended) versus public directory listing.

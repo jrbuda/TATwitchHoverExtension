@@ -14,8 +14,8 @@ League spectator client
   127.0.0.1:2999
         |
         v
-  bridge.py  ---- POST /api/publish ---->  relay.py  <---- GET /api/state ---- extension
-  (reads game)        (Bearer token)     (in memory)         (ETag, CORS)
+     LCA     ---- POST /api/publish ---->  relay.py  <---- GET /api/state ---- extension
+  (reads game)        (claim token)      (in memory)         (ETag, CORS)
 ```
 
 Deliberately dumb: no database, no accounts, in-memory state with a TTL. Restart it and
@@ -95,7 +95,7 @@ hub's keys. The rules are in
 |---|---|---|
 | `--host` | `127.0.0.1` | Keep on localhost and terminate TLS in a reverse proxy. |
 | `--port` | `8080` | |
-| `--static` | script dir | Directory of extra files to serve, e.g. `app/`. |
+| `--static` | off | Directory of extra files to serve, e.g. `app/`. |
 
 | Environment | Default | Notes |
 |---|---|---|
@@ -205,6 +205,16 @@ channel is refused. Several channels can run at once; no request ever reads or c
 The extension asks with the broadcaster id Twitch gives it, and `TA_BROADCASTERS` turns that into the
 channel.
 
+**Adding a channel takes both lists.** Missing from the hub's `HUB_CHANNELS`: nobody can publish and every
+request gets `404`. Missing from `TA_BROADCASTERS` (relay **and** stats service): publishing works, but the
+extension on that channel only ever says "Waiting on the game to start". To check, neither of these may
+answer `not_found`:
+
+```bash
+curl -s 'https://overlay.example.com/api/state?channel=<twitch login>'
+curl -s 'https://overlay.example.com/api/state?broadcaster=<twitch id>'
+```
+
 ---
 
 ## Verifying it works
@@ -219,7 +229,7 @@ curl -s https://overlay.example.com/api/state?channel=<twitch login>
 
 # 3. can I publish? (should be 401 with a bad token)
 curl -s -o /dev/null -w '%{http_code}\n' -X POST \
-  https://overlay.example.com/api/publish -H 'Authorization: Bearer wrong' -d '{}'
+  'https://overlay.example.com/api/publish?channel=<twitch login>' -H 'Authorization: Bearer wrong' -d '{}'
 ```
 
 If `/api/channels` is empty while a caster is streaming, the caster's publish is failing —
@@ -234,6 +244,6 @@ look at the Overlay tab in LCA.
 - **Viewer endpoints are public by design.** The data is already on a public stream.
 - **No per-viewer data, no accounts, no PII** is stored. Only the roster, in memory.
 - **The relay never talks to Riot.** It only accepts and serves JSON.
-- `POST` bodies are capped at 64 KB and channel keys are sanitised to `[A-Za-z0-9_-]`.
+- `POST` bodies are capped at 64 KB, and only channels the hub lists are accepted.
 - Traffic is a caster POST every 5 s plus viewer polls. Viewer polls carry an ETag, so an
   unchanged roster returns `304` with no body — cheap enough for a home connection.
