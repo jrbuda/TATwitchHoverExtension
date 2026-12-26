@@ -12,17 +12,19 @@ zones; released overlays need no viewer opt-in; the release is Invite Only.
 
 ## Must be done before Submit
 
-- [ ] **Deploy** the `app/` and `legal/` of this version to the relay host, and upload a new
-      `dist/the-archives-overlay.zip`. The build of 10 December asks for data in a way the
-      relay no longer answers.
-- [ ] **Add the three release channels on the server.** On 25 December the hub listed only `bigbuda`, and
-      the relay answered `404` for `thearchiveslol`, `thearchiveslol2` and `thearchiveslol3`. Until both
-      lists have them ([relay/RELAY.md](../relay/RELAY.md#channels)), the released extension shows
-      "Waiting on the game to start" there forever.
-- [ ] **Decide the review channel** (below) and keep it live with data for the whole review (1.1, 1.4).
-- [ ] **Replace the images** in the console (below).
-- [ ] **Hosted Test** with the matrix below.
-- [ ] Support Email set, Author Email link clicked, walkthrough availability filled in.
+- [x] **Deploy** `app/` and `legal/` of this version, and upload the new `dist/the-archives-overlay.zip`.
+- [x] **All five channels on the server**: the hub and the relay both know them.
+- [x] **Replace the texts and images** in the console.
+- [x] **Hosted Test** is on.
+- [ ] **The review channel is live** on `bigbuda` with data, and stays so for the whole review (1.1, 1.4).
+      See below.
+- [ ] **Keep the match's tournament known**: `TA_EXTRA_TOURNAMENTS=59` for the stats service
+      ([stats/README.md](../stats/README.md#environment)). Without it, new sign-ups on the tournament site
+      push that tournament out of the list and the Tournament tab goes empty.
+- [ ] **Go through the Hosted Test matrix** below, on `bigbuda` with the review match.
+- [ ] Support Email set, Author Email link clicked.
+- [ ] Put the walkthrough of TWITCH-SUBMISSION.md in the console again: it now says that the review match is
+      a recording and when it is live.
 
 ## The review channel
 
@@ -30,12 +32,12 @@ It needs three things: the Testing Account Allowlist, the hub's channel list and
 
 | Channel | Testing list | Streamer list | Hub |
 |---|---|---|---|
-| `bigbuda` | yes | no | yes |
-| `thearchiveslol`, `thearchiveslol2`, `thearchiveslol3` | no | yes | no |
+| `bigbuda` | yes | yes | yes |
+| `TheArchivesLoL` | yes | yes | yes |
+| `thearchiveslol2`, `thearchiveslol3`, `MrMonstarTV` | no | yes | yes |
 
-`bigbuda` is the one that can work today. It loses the extension at release, because it is not on the
-Streamer Allowlist; changing that list after release needs another review. To review on one of the others,
-add it to the Testing list and the server first.
+The review runs on `bigbuda`. It keeps the extension after the release, so the next version can be reviewed
+there too. The other channels are for real casts and are never used for a test.
 
 **Reviewers may also try it on a Twitch-owned test channel.** There it can only show the waiting card, since
 every channel sees its own feed. The walkthrough says so and points them to the review channel.
@@ -45,10 +47,15 @@ every channel sees its own feed. The walkthrough says so and points them to the 
 Checked on 25 December with a replay on patch 16.24: the local API gives all ten positions, Riot IDs and
 teams, and the bridge's order matched the spectator HUD on both sides. So a replay in a loop is enough.
 
-- Replays only play on the patch they were recorded on.
+It plays on one of our own machines, around the clock, and nobody's PC has to stay on. A review kit in a
+private repository does it: it opens the replay again when it ends or breaks,
+publishes the live data with this repository's `bridge.py` and a hub claim, and streams the picture.
+
+- Replays only play on the patch they were recorded on. After a League patch the stream shows a waiting screen
+  and the extension "Last match", until the kit gets a replay from the new patch.
+- Between two runs the extension says "Waiting on the game to start" for a moment. That is expected.
 - Use a tournament game, or the Tournament tab says "No tournament profile for this player".
-- Open it a few minutes early: the stats load once per match.
-- Not checked: LCA publishing from a replay. Only the local bridge was run.
+- Start it a few minutes early: the stats load at the start of every run.
 
 ## Policies
 
@@ -89,8 +96,8 @@ shows an ability card that no longer exists.
 
 ## Frozen by submitting
 
-- **Streamer Allowlist**: `TheArchivesLoL`, `thearchiveslol2`, `thearchiveslol3` (set). It makes the release
-  Invite Only.
+- **Streamer Allowlist**: `TheArchivesLoL`, `thearchiveslol2`, `thearchiveslol3`, `bigbuda`, `MrMonstarTV`
+  (set). It makes the release Invite Only.
 - **URL Fetching**: `https://overlay.budaslounge.com`, `https://ddragon.leagueoflegends.com`
 - **Images**: the same two. **Media**: none.
 

@@ -12,6 +12,7 @@ on teams in multiple divisions), so it is not a per-split view. The tournament
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import re
@@ -31,6 +32,11 @@ RETRY = 20.0        # how long an answer with missing parts is used
 MISS_TTL = 600.0    # how long a player or logo the site does not know is not asked again
 H2H_TTL = 600.0
 PAIRS_KEPT = 50
+
+# Tournaments that are looked at even when newer ones have pushed them out of the list: an old
+# match that plays in a loop for Twitch's review still needs its teams. Ids, with commas.
+EXTRA = frozenset(int(i) for i in os.environ.get("TA_EXTRA_TOURNAMENTS", "").split(",")
+                  if i.strip().isdigit())
 
 # Viewers' requests must never multiply into requests to the website: one thread asks, the
 # others wait for its answer. Taken in this order.
@@ -81,7 +87,9 @@ def _tournaments() -> list:
     data = _fetch("/api/tournaments")
     active = [t for t in data if str(t.get("active")) == "1"]
     # Keep the list useful even during a quiet period.
-    _CACHE["tournaments"] = active or data[:8]
+    shown = active or data[:8]
+    _CACHE["tournaments"] = shown + [
+        t for t in data if t not in shown and int(t.get("tournament_id") or 0) in EXTRA]
     _CACHE["tournaments_at"] = now
     return _CACHE["tournaments"]
 

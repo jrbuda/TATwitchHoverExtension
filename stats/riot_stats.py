@@ -23,6 +23,7 @@ Environment:
     TA_HUB_CHANNELS_URL  default http://127.0.0.1:38060/hub/channels
     TA_BROADCASTERS    Twitch broadcaster ids and their channels: <id>:<channel>,...
                        (the same value as the relay's)
+    TA_EXTRA_TOURNAMENTS  older tournaments to keep looking at, by id: <id>,<id>
     STATS_HOST         default 127.0.0.1
     STATS_PORT         default 38041
     MATCH_SAMPLE       default 20 recent Summoner's Rift games per player
