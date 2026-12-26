@@ -336,7 +336,7 @@ paths:
     get:
       tags: [Assets]
       summary: Team logo
-      description: Standardized 512x512 PNG. Slug is the team name with every run of non-alphanumeric characters replaced by `_`.
+      description: Standardized 512x512 PNG. Slug is the team name with every non-alphanumeric character replaced by `_`.
       operationId: getTeamIcon
       parameters:
         - name: slug

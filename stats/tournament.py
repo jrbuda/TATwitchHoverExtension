@@ -704,7 +704,9 @@ def split_start(tid: int) -> str | None:
 
 
 def _slug(team: str) -> str:
-    return re.sub(r"[^A-Za-z0-9]+", "_", team).strip("_")
+    # One "_" per character, ends included: "BLIGHT: Ascendant" is
+    # BLIGHT__Ascendant.png on the tournament host.
+    return re.sub(r"[^A-Za-z0-9]", "_", team)
 
 
 def icon(team: str) -> tuple[bytes, str] | None:

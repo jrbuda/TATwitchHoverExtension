@@ -312,7 +312,7 @@ The website serves a standardized 512×512 PNG at:
 https://thearchiveslol.com/icons/<Team_Name_With_Underscores>.png
 ```
 
-The slug is the team name with every run of non-alphanumeric characters
+The slug is the team name with every non-alphanumeric character
 replaced by `_`, e.g. `AEON_Javengers`, `Hjalte_s_Multicultural_Group_Of_Friends`.
 All sampled teams returned 200 with a real PNG.
 
